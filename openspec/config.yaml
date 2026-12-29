@@ -1,0 +1,15 @@
+schema: spec-driven
+context: |
+  Language: Russian
+  All artifacts must be written in Russian.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+  VoiceToText — личная офлайн-диктовка для Windows x64 на Blood с TinyASR через C API.
+  Требования в PRD.md, этапы в roudemap.md, инструкции в AGENTS.md.
+  Первый выпуск включает этапы 1–3. Редактор с LLM опционален.
+rules:
+  proposal:
+    - Укажи этап, пользу для пользователя и границы изменения.
+  specs:
+    - Опиши успешный сценарий и поведение при сбоях.
+  tasks:
+    - Выдели воспроизводимые проверки и ручные проверки Windows.
