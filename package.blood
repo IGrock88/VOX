@@ -1,0 +1,13 @@
+Package {
+    name: "vox",
+    entry: "vox.main",
+    ffi: Ffi {
+        symbols: ["vox_*", "tinyasr_*"],
+        windows: Link {
+            c_sources: ["native/windows.c"],
+            include_dirs: [".local/tinyasr/include"],
+            lib_dirs: [".local/tinyasr/target/release"],
+            libs: ["tinyasr", "winmm", "ws2_32", "userenv", "ntdll", "synchronization"]
+        }
+    }
+}

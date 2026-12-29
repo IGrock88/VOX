@@ -1,0 +1,8 @@
+/.local/
+/vox.exe
+/vox.pdb
+/*.dll
+/*.lib
+/*.exp
+/*.wav
+*.sqlite*

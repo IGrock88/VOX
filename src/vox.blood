@@ -1,0 +1,123 @@
+namespace vox
+
+priv extern service Native {
+    fn load() -> u64 = "vox_load"
+    fn release(model: u64) = "tinyasr_free"
+    fn begin(model: u64) -> u64 = "vox_begin"
+    fn push(file: u64, audio: [u8]) = "vox_push"
+    fn finish(file: u64) = "tinyasr_file_finish"
+    fn next(file: u64, mut dst: [u8]) -> i32 = "vox_next"
+    fn close(file: u64) = "tinyasr_file_free"
+    fn now() -> u64 = "vox_now"
+    fn key() -> i32 = "vox_key"
+    fn capture(mut pcm: [u8], device: u32) -> i32 = "vox_capture"
+}
+
+priv fn decode(model: u64, pcm: [u8]) -> Option<str> needs { Native } {
+    let file = Native.begin(model)
+    if file == 0 { return .None }
+    defer { Native.close(file) }
+    let output = ""
+    let buffer = Vec.filled<u8>(262144, 0)
+    let at: u64 = 0
+    loop {
+        let done = at == pcm.len()
+        if done {
+            Native.finish(file)
+        } else {
+            let stop = if at + 32000 < pcm.len() { at + 32000 } else { pcm.len() }
+            Native.push(file, pcm[at..stop])
+            at = stop
+        }
+        loop {
+            let n = Native.next(file, mut buffer)
+            if n == 0 { break }
+            if n < 0 { return .None }
+            let json = std.text.from_utf8_slice(buffer[0..n.to_u64()]) catch { std.Malformed { .. } => { return .None } }
+            append_words(mut output, json) catch { std.json.Bad { .. } => { return .None } }
+        }
+        if done { break }
+    }
+    .Some(output)
+}
+
+priv fn recognize(model: u64, pcm: [u8]) -> u8 needs { Native, std.sys.Stdio } fails { std.sys.IoError } {
+    let start = Native.now()
+    let .Some(result) = decode(model, pcm) else {
+        std.sys.Stdio.eprintln("Ошибка распознавания")
+        return 3
+    }
+    let elapsed = Native.now() - start
+    let duration = pcm.len() / 32
+    std.sys.Stdio.eprintln("audio_ms=$duration decode_ms=$elapsed")
+    if result.is_empty() {
+        std.sys.Stdio.eprintln("Речь не обнаружена")
+    } else {
+        std.sys.Stdio.write_out("$result\n")?
+    }
+    0
+}
+
+priv fn interactive(model: u64) -> u8 needs { Native, std.sys.Stdio } fails { std.sys.IoError } {
+    loop {
+        std.sys.Stdio.eprintln("Enter — начать запись, Esc — выход")
+        let key = Native.key()
+        if key == 27 { return 0 }
+        if key != 13 { continue }
+        let audio = Vec.filled<u8>(3840000, 0)
+        std.sys.Stdio.eprintln("● Запись до 120 с. Enter — завершить, Esc — отменить")
+        let count = Native.capture(mut audio, 4294967295)
+        if count == -2 {
+            std.sys.Stdio.eprintln("Запись отменена")
+        } else if count < 0 {
+            std.sys.Stdio.eprintln("Микрофон недоступен. Проверьте устройство и разрешения Windows.")
+        } else {
+            std.sys.Stdio.eprintln("Распознавание…")
+            let status = recognize(model, audio[0..count.to_u64()])?
+            if status != 0 { return status }
+        }
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, Native } {
+        let args = std.os.args()
+        if args.is_empty() {
+            std.sys.Stdio.eprintln("vox.exe <file.wav> ... | --mic")
+            return 1
+        }
+        let start = Native.now()
+        let model = Native.load()
+        if model == 0 {
+            std.sys.Stdio.eprintln("Ошибка модели. Проверьте .local/en-ru-uk.tzf и .local/silero_vad.onnx")
+            return 2
+        }
+        defer { Native.release(model) }
+        let elapsed = Native.now() - start
+        std.sys.Stdio.eprintln("load_ms=$elapsed")
+        if args[0] == "--mic" { return interactive(model)? }
+        let status: u8 = 0
+        for path in args {
+            let bytes = std.sys.Fs.read(path) catch { _ => {
+                std.sys.Stdio.eprintln("Не удалось прочитать WAV")
+                status = 1
+                continue
+            } }
+            let .Some(span) = wav(bytes) else {
+                std.sys.Stdio.eprintln("Нужен WAV PCM 16 бит, моно, 16000 Гц")
+                status = 1
+                continue
+            }
+            let code = recognize(model, bytes[span.first..span.last])?
+            if code != 0 { status = code }
+        }
+        status
+    }
+}
+
+test "invalid input device" {
+    provide { Native } {
+        let audio = Vec.filled<u8>(3200, 0)
+        assert Native.capture(mut audio, 4294967294) == -1
+    }
+}

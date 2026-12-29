@@ -1,0 +1,25 @@
+namespace vox
+
+@derive(std.Json)
+priv struct Word {
+    text: str,
+    start: f64,
+    end: f64,
+    join: Option<bool>,
+}
+
+priv fn append_words(mut output: str, json: str) fails { std.json.Bad } {
+    let words = std.json.decode<Vec<Word>>(json)?
+    for word in words {
+        if !output.is_empty() && word.join != .Some(true) {
+            output.push(" ")
+        }
+        output.push(word.text)
+    }
+}
+
+test "read words with punctuation" {
+    let s = ""
+    append_words(mut s, "[{\"text\":\"Привет\",\"start\":0,\"end\":1},{\"text\":\"!\",\"start\":1,\"end\":2,\"join\":true}]")?
+    assert s == "Привет!"
+}

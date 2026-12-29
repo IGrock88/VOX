@@ -1,0 +1,41 @@
+namespace vox
+
+priv fn le16(b: [u8], at: u64) -> u64 {
+    b[at].to_u64() + b[at + 1].to_u64() * 256
+}
+
+priv fn le32(b: [u8], at: u64) -> u64 {
+    le16(b, at) + le16(b, at + 2) * 65536
+}
+
+@derive(Copy)
+priv struct Region { first: u64, last: u64 }
+
+priv fn wav(b: [u8]) -> Option<Region> {
+    if b.len() < 12 || le32(b, 0) != 0x46464952 || le32(b, 8) != 0x45564157 {
+        return .None
+    }
+    let limit = le32(b, 4) + 8
+    if limit > b.len() { return .None }
+    let at: u64 = 12
+    let pcm = false
+    while at + 8 <= limit {
+        let tag = le32(b, at)
+        let size = le32(b, at + 4)
+        at += 8
+        if at + size > limit { return .None }
+        if tag == 0x20746d66 {
+            pcm = size >= 16 && le16(b, at) == 1 && le16(b, at + 2) == 1 &&
+                le32(b, at + 4) == 16000 && le16(b, at + 12) == 2 && le16(b, at + 14) == 16
+        }
+        if tag == 0x61746164 && pcm && size % 2 == 0 {
+            return .Some(Region { first: at, last: at + size })
+        }
+        at += size + size % 2
+    }
+    .None
+}
+
+test "reject truncated header" {
+    assert wav([1, 2, 3]) is .None
+}
