@@ -80,10 +80,10 @@ priv fn interactive(model: u64) -> u8 needs { Native, std.sys.Stdio } fails { st
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, Native } {
+    provide { std.sys.Host, Native, Desktop } {
         let args = std.os.args()
         if args.is_empty() {
-            std.sys.Stdio.eprintln("vox.exe <file.wav> ... | --mic")
+            std.sys.Stdio.eprintln("vox.exe <file.wav> ... | --mic | --global")
             return 1
         }
         let start = Native.now()
@@ -95,6 +95,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         defer { Native.release(model) }
         let elapsed = Native.now() - start
         std.sys.Stdio.eprintln("load_ms=$elapsed")
+        if args[0] == "--global" { return desktop(model) }
         if args[0] == "--mic" { return interactive(model)? }
         let status: u8 = 0
         for path in args {

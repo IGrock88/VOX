@@ -23,6 +23,8 @@ if (!(Test-Path .local/tinyasr/include/tinyasr.h)) {
 if ((git -C .local/tinyasr rev-parse HEAD) -ne $revision) { throw 'Unexpected TinyASR revision' }
 rustc --version
 cargo build --manifest-path .local/tinyasr/Cargo.toml --offline --release --features c-api
+clang-cl /nologo /std:c++17 /EHsc /utf-8 /MD /O2 /c native/desktop.cpp /Fo.local/desktop.obj
+llvm-lib /out:.local/desktop.lib .local/desktop.obj
 blood test
 blood check
 blood lint

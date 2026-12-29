@@ -1,0 +1,86 @@
+namespace vox
+
+priv extern service Desktop {
+    fn start(requested: u32, fallback: u32) -> i32 = "vox_start"
+    fn wait(mut pcm: [u8]) -> i32 = "vox_wait"
+    fn deliver(text: [u8], status: i32) = "vox_deliver"
+    fn shutdown() = "vox_shutdown"
+}
+
+// Low byte is the Win32 VK, high byte holds MOD_* flags.
+priv fn hotkey(config: str) -> u32 {
+    let parts = config.trim().split("+")
+    let mods: u32 = 0
+    let key: u32 = 0
+    for part in parts {
+        if key != 0 { return 0 }
+        let name = part.trim()
+        let flag: u32 = match name {
+            "Ctrl" => 2,
+            "Alt" => 1,
+            "Shift" => 4,
+            "Win" => 8,
+            _ => 0,
+        }
+        if flag != 0 {
+            if (mods & flag) != 0 { return 0 }
+            mods += flag
+        } else if name == "Space" {
+            key = 32
+        } else if name.len() == 1 {
+            let code = name.byte(0)
+            if !(code >= 65 && code <= 90) && !(code >= 48 && code <= 57) { return 0 }
+            key = code.to_u32()
+        } else if name.starts_with("F") {
+            let number = std.num.parse_u64(name[1..name.len()]) ?? 0
+            if number < 1 || number > 24 || number == 12 { return 0 }
+            key = 111 + number.to_u32()
+        } else { return 0 }
+    }
+    if key == 0 { return 0 }
+    mods * 256 + key
+}
+
+test "single key and modifiers" {
+    assert hotkey("F8") == 119
+    assert hotkey("Ctrl+Alt+Space") == 800
+    assert hotkey("Shift + A") == 1089
+}
+
+test "reject invalid and reserved keys" {
+    for invalid in ["", "Ctrl", "Ctrl+Ctrl+F8", "F12", "F25", "Esc", "F8+A"] {
+        assert hotkey(invalid) == 0
+    }
+}
+
+priv fn desktop(model: u64) -> u8 needs { Desktop, Native, std.sys.Fs, std.sys.Stdio } {
+    let requested = (std.sys.Fs.read_text("vox.hotkey") ?? "").trim()
+    let previous = (std.sys.Fs.read_text(".local/last.hotkey") ?? "Ctrl+Alt+Space").trim()
+    let registered = Desktop.start(hotkey(requested), hotkey(previous))
+    if registered <= 0 {
+        std.sys.Stdio.eprintln("Не удалось запустить Vox. Проверьте сочетание в vox.hotkey и другие экземпляры.")
+        return 4
+    }
+    defer { Desktop.shutdown() }
+    if registered == 1 {
+        std.sys.write_text(".local/last.hotkey", requested) catch { _ => {
+            std.sys.Stdio.eprintln("Не удалось сохранить сочетание")
+        } }
+        std.sys.Stdio.eprintln("Запись и остановка — $requested")
+    } else {
+        std.sys.Stdio.eprintln("Сочетание недоступно. Используется $previous")
+    }
+    std.sys.Stdio.eprintln("Esc — отмена. Скопировать результат или выйти можно через значок Vox в трее.")
+    let audio = Vec.filled<u8>(3840000, 0)
+    loop {
+        let n = Desktop.wait(mut audio)
+        if n < 0 { break }
+        if decode(model, audio[0..n.to_u64()]) is .Some(text) {
+            let clean = text.replace("\r", " ").replace("\n", " ").replace("\t", " ").trim()
+            Desktop.deliver(clean, 0)
+        } else {
+            Desktop.deliver("", 1)
+        }
+    }
+    0
+}

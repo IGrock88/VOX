@@ -6,8 +6,8 @@ Package {
         windows: Link {
             c_sources: ["native/windows.c"],
             include_dirs: [".local/tinyasr/include"],
-            lib_dirs: [".local/tinyasr/target/release"],
-            libs: ["tinyasr", "winmm", "ws2_32", "userenv", "ntdll", "synchronization"]
+            lib_dirs: [".local", ".local/tinyasr/target/release"],
+            libs: ["desktop", "user32", "gdi32", "shell32", "ole32", "oleaut32", "uuid", "tinyasr", "winmm", "ws2_32", "userenv", "ntdll", "synchronization"]
         }
     }
 }
