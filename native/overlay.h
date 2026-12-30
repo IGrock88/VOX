@@ -42,7 +42,7 @@ struct Overlay {
         return icon.hIcon && Shell_NotifyIconW(NIM_ADD,&icon);
     }
 
-    void position() {
+    void position(const wchar_t *message=nullptr) {
         MONITORINFO info{sizeof(info)};
         GetMonitorInfoW(MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY),&info);
         RECT area = info.rcWork;
@@ -53,6 +53,15 @@ struct Overlay {
         if (font) DeleteObject(font);
         font = CreateFontW(-px(15),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,
                            CLEARTYPE_QUALITY,0,L"Segoe UI");
+        if (message) {
+            HDC dc=GetDC(hwnd);
+            auto old=SelectObject(dc,font);
+            SIZE size{};
+            if (GetTextExtentPoint32W(dc,message,(int)wcslen(message),&size))
+                width=std::max(width,(int)size.cx+px(48));
+            SelectObject(dc,old);
+            ReleaseDC(hwnd,dc);
+        }
         SetWindowRgn(hwnd,CreateRoundRectRgn(0,0,width+1,height+1,height,height),FALSE);
         SetWindowPos(hwnd,HWND_TOPMOST,(area.left+area.right-width)/2,area.bottom-height-px(24),
                      width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW);

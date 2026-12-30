@@ -4,8 +4,10 @@
 #include <windows.h>
 #include <algorithm>
 #include "target.h"
+#include "paste.h"
 #include "microphone.h"
 #include "overlay.h"
+#include "inputs.h"
 
 // One UI thread owns all HWNDs, COM objects and WinMM buffers. Blood runs
 // inference on the caller thread. No new capture until that result is consumed.
@@ -14,11 +16,48 @@ enum { Toggle = 1, Cancel, Copy, Quit };
 
 struct Result { const char *bytes; size_t size; int error; };
 
+extern "C" unsigned vox_parent, vox_device, vox_hold;
+static HANDLE owner;
+static void emitEvent(const std::string &line) {
+    if (!vox_parent) return;
+    std::string msg=line+"\n";
+    DWORD written;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),msg.data(),(DWORD)msg.size(),&written,nullptr);
+}
+
+static char command() {
+    HANDLE in=GetStdHandle(STD_INPUT_HANDLE);
+    DWORD available,read;
+    char c=0;
+    if (PeekNamedPipe(in,nullptr,0,nullptr,&available,nullptr) && available)
+        ReadFile(in,&c,1,&read,nullptr);
+    return c;
+}
+
+extern "C" int vox_meter() {
+    if (GetFileType(GetStdHandle(STD_INPUT_HANDLE))!=FILE_TYPE_PIPE ||
+        GetFileType(GetStdHandle(STD_OUTPUT_HANDLE))!=FILE_TYPE_PIPE) return 1;
+    VoxCapture mic;
+    if (!mic.start(Inputs::selected())) return 2;
+    ULONGLONG end=GetTickCount64()+10000;
+    int code=0;
+    while (GetTickCount64()<end && !command()) {
+        Sleep(45);
+        if (!mic.collect(true) || GetTickCount64()-mic.lastData>2000) {code=2;break;}
+        mic.pcm.clear();
+        auto line=std::to_string(mic.peaks[15])+"\n";
+        DWORD n;
+        if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),line.data(),(DWORD)line.size(),&n,nullptr)) break;
+    }
+    mic.stop(false);
+    return code;
+}
+
 struct Session {
     Overlay panel;
-    Microphone mic;
-    ComPtr<IUIAutomation> uia;
-    Target origin;
+    PasteBuffer buffer;
+    bool paste=false,keep=false;
+    VoxCapture mic;
     std::wstring last, notice;
     Phase phase = Phase::idle;
     ULONGLONG until{};
@@ -27,13 +66,25 @@ struct Session {
     int decodeError{};
     unsigned requested{}, fallback{};
     int registration{};
-    bool quit{};
+    bool quit{}, testing{}, learning{};
+
+    void resultNotice(char code) {
+        if (phase!=Phase::idle || last.empty()) return;
+        if (code=='H') notice=L"✓ Распознано · Текст доступен в трее и истории";
+        else if (code=='N') notice=L"✓ Распознано · Текст доступен в трее";
+        else if (code=='F') notice=L"Вставка не удалась · Скопируйте из трея";
+        else return;
+        panel.position(notice.c_str());
+        until=GetTickCount64()+(code=='F'?3300:2000);
+        InvalidateRect(panel.hwnd,nullptr,FALSE);
+    }
 
     void idle(const wchar_t *message = L"") {
         UnregisterHotKey(panel.hwnd,Cancel);
         phase = Phase::idle;
-        origin = {};
         notice = message;
+        testing=false;
+        emitEvent("idle");
         until = GetTickCount64()+3300;
         if (notice.empty()) ShowWindow(panel.hwnd,SW_HIDE);
         else { panel.position(); InvalidateRect(panel.hwnd,nullptr,FALSE); }
@@ -50,18 +101,21 @@ struct Session {
         } else idle();
     }
 
-    void toggle() {
+    void toggle(bool test=false) {
+        if (learning || (phase!=Phase::idle && test!=testing)) return;
         if (phase == Phase::recording) {
             if (!mic.stop(true)) return idle(L"Ошибка микрофона");
             phase = Phase::decoding;
+            emitEvent("decode");
             SetEvent(audio);
         } else if (phase == Phase::idle) {
             if (!RegisterHotKey(panel.hwnd,Cancel,MOD_NOREPEAT,VK_ESCAPE))
                 return idle(L"Клавиша Esc занята");
             last.clear();
-            origin = snapshot(uia.Get());
-            if (!mic.start()) return idle(L"Микрофон недоступен");
+            testing=test;
+            if (!mic.start(vox_parent ? Inputs::selected() : vox_device)) return idle(L"Микрофон недоступен");
             phase = Phase::recording;
+            emitEvent(test ? "test" : "record");
             panel.position();
         }
         InvalidateRect(panel.hwnd,nullptr,FALSE);
@@ -72,19 +126,50 @@ struct Session {
         if (phase != Phase::decoding) return;
         if (result.error) return idle(L"Ошибка распознавания");
         if (!result.size) return idle(L"Речь не обнаружена");
+        if (testing) {
+            emitEvent("sample "+std::string(result.bytes,result.size));
+            return idle();
+        }
         int n = MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,result.bytes,(int)result.size,nullptr,0);
         if (!n) return idle(L"Ошибка текста");
         last.resize(n);
         MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,result.bytes,(int)result.size,last.data(),n);
         phase = Phase::settling;
-        until = GetTickCount64()+900;
+    }
+
+    bool deliver() {
+        // A registered Ctrl+V would intercept our own paste and start another recording.
+        unsigned active=registration==2 ? fallback : requested;
+        if (!GetForegroundWindow() || last.empty() || last.size()>32000) return false;
+        if (!paste || active==((MOD_CONTROL<<8)|'V') || !buffer.stage(panel.hwnd,last,keep))
+            return insertText(last);
+        auto events=pasteKeys();
+        bool sent=buffer.current() && GetForegroundWindow() &&
+                  SendInput((UINT)events.size(),events.data(),sizeof(INPUT))==events.size();
+        buffer.finish(sent,keep);
+        return sent;
     }
 
     void tick() {
+        if (!buffer.restore(GetTickCount64())) emitEvent("restore-failed");
+        if (owner && WaitForSingleObject(owner,0)!=WAIT_TIMEOUT) { quit=true; return; }
+        if (vox_parent) {
+            char c=command();
+            if (c=='H' || c=='N' || c=='F') resultNotice(c);
+            if (c=='P' && phase==Phase::idle && !learning) {
+                learning=UnregisterHotKey(panel.hwnd,Toggle)!=0;
+            }
+            if (c=='R' && learning) {
+                learning=false;
+                if (!bind(requested)) emitEvent("conflict");
+            }
+            if (c=='T') toggle(true);
+            if (c=='X' && testing) cancel();
+        }
         if (decoded && WaitForSingleObject(decoded,0)==WAIT_OBJECT_0) {
             receive({completed.data(),completed.size(),decodeError});
             completed.clear();
-            return;
+            if (phase!=Phase::settling) return;
         }
         auto now = GetTickCount64();
         if (phase == Phase::idle) {
@@ -92,19 +177,24 @@ struct Session {
             return;
         }
         if (phase == Phase::cancelled) return;
-        if (origin.window && (origin.window != GetForegroundWindow() ||
-            currentFocus(origin.window) != origin.focus)) origin = {};
         if (phase == Phase::recording) {
             if (!mic.collect(true) || GetTickCount64()-mic.lastData > 2000) {
                 mic.stop(false);
                 return idle(L"Микрофон недоступен");
             }
-            if (mic.pcm.size() >= Microphone::capacity) toggle();
+            if (testing) emitEvent("level "+std::to_string(mic.peaks[15]));
+            bool released = vox_hold && !testing && !(GetAsyncKeyState(requested & 255) & 0x8000);
+            if (released || mic.pcm.size() >= VoxCapture::capacity) toggle(testing);
         }
         if (phase == Phase::settling) {
-            if (modifiersDown() && now < until) return;
-            bool sent = insertText(uia.Get(),origin,last);
-            return idle(sent ? L"" : L"Vox в трее → Скопировать");
+            bool sent = deliver();
+            if (vox_parent) {
+                int n=WideCharToMultiByte(CP_UTF8,0,last.data(),(int)last.size(),nullptr,0,nullptr,nullptr);
+                std::string utf8(n,0);
+                WideCharToMultiByte(CP_UTF8,0,last.data(),(int)last.size(),utf8.data(),n,nullptr,nullptr);
+                emitEvent(std::string(sent ? "sent " : "manual ")+std::to_string(mic.pcm.size()/16)+" "+utf8);
+            }
+            return idle(sent || vox_parent ? L"" : L"Vox в трее → Скопировать");
         }
         InvalidateRect(panel.hwnd,nullptr,FALSE);
     }
@@ -142,13 +232,13 @@ static Session app;
 
 static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     static const UINT explorerRestart = RegisterWindowMessageW(L"TaskbarCreated");
-    if (msg==explorerRestart && app.registration) { app.panel.addIcon(); return 0; }
+    if (msg==explorerRestart && !vox_parent && app.registration) { app.panel.addIcon(); return 0; }
     switch(msg) {
         case WM_NCHITTEST: return HTTRANSPARENT;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_ERASEBKGND: return 1;
         case WM_HOTKEY:
-            if (wp==Toggle) app.toggle();
+            if (wp==Toggle && (!vox_hold || app.phase==Phase::idle)) app.toggle();
             if (wp==Cancel) app.cancel();
             return 0;
         case WM_TIMER: app.tick(); return 0;
@@ -163,9 +253,15 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 static DWORD WINAPI uiThread(void*) {
+#ifndef VOX_FIXTURE
+    wchar_t output[16]{};
+    if (vox_parent && GetEnvironmentVariableW(L"VOX_OUTPUT",output,16)<16) {
+        app.keep=!wcscmp(output,L"keep");
+        app.paste=app.keep || !wcscmp(output,L"restore");
+    }
+#endif
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HRESULT com = CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-    if (SUCCEEDED(com)) CoCreateInstance(CLSID_CUIAutomation,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&app.uia));
     WNDCLASSW wc{};
     wc.lpfnWndProc=proc;
     wc.hInstance=GetModuleHandleW(nullptr);
@@ -176,13 +272,15 @@ static DWORD WINAPI uiThread(void*) {
     app.panel.hwnd=w;
     if (w && SetLayeredWindowAttributes(w,0,249,LWA_ALPHA) && SetTimer(w,1,30,nullptr)) {
         app.registration=app.bind(app.requested)?1:app.bind(app.fallback)?2:0;
-        if (app.registration && !app.panel.addIcon()) app.registration=0;
+        if (app.registration && !vox_parent && !app.panel.addIcon()) app.registration=0;
     }
+    if (app.registration) emitEvent("ready "+std::to_string((uintptr_t)w));
     SetEvent(app.ready);
     MSG msg;
     while (app.registration && !app.quit && GetMessageW(&msg,nullptr,0,0)>0) {
         DispatchMessageW(&msg);
     }
+    app.buffer.shutdown();
     app.mic.stop(false);
     if (w) {
         UnregisterHotKey(w,Toggle);
@@ -190,7 +288,6 @@ static DWORD WINAPI uiThread(void*) {
         KillTimer(w,1);
         app.panel.close();
     }
-    app.uia.Reset();
     if (SUCCEEDED(com)) CoUninitialize();
     return 0;
 }
@@ -200,12 +297,14 @@ extern "C" void vox_shutdown() {
         WaitForSingleObject(app.thread,INFINITE);
         CloseHandle(app.thread);
     }
+    if (owner) CloseHandle(owner);
     if (app.ready) CloseHandle(app.ready);
     if (app.audio) CloseHandle(app.audio);
     if (app.decoded) CloseHandle(app.decoded);
 }
 
 extern "C" int vox_start(unsigned requested,unsigned fallback) {
+    if (vox_parent && !(owner=OpenProcess(SYNCHRONIZE,FALSE,vox_parent))) return 0;
     app.requested=requested;
     app.fallback=fallback;
     app.ready=CreateEventW(nullptr,FALSE,FALSE,nullptr);

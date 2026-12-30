@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Vox-QA-7319</title>
+<style>
+body { color-scheme:dark; font:16px system-ui; background:#101512; color:#e2ebe6; margin:3rem auto; max-width:600px }
+input,select { display:block; margin:8px 0 24px; width:100%; font:inherit; padding:12px }
+:focus { outline:2px solid #52d99a }
+</style>
+<h1>Проверка полей Vox</h1>
+<label>Поиск с подсказками
+<input role="combobox" aria-expanded="false" aria-controls="options" autocomplete="off" autofocus></label>
+<div role="listbox" id="options" hidden></div>
+<label>Второе поле для смены фокуса<input autocomplete="off"></label>
+<label>Список без текстового ввода<select><option>Первый</option><option>Второй</option></select></label>
+<label>Поле только для чтения<input role="combobox" aria-expanded="false" aria-controls="options" readonly></label>
+<label>Тест пароля, не вводите настоящие данные<input type="password" autocomplete="off"></label>
+</html>

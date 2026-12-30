@@ -3,6 +3,9 @@
 #define UNICODE
 #include <windows.h>
 #include <cstdio>
+#include <uiautomation.h>
+#include <wrl/client.h>
+using Microsoft::WRL::ComPtr;
 #include "../native/target.h"
 
 static bool fixture() {
@@ -35,25 +38,13 @@ int main() {
     if (FAILED(CoCreateInstance(CLSID_CUIAutomation,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&uia)))) return 2;
     for (int i=0;i<100 && !fixture();i++) Sleep(100);
     if (!fixture()) return 3;
-    Target t;
-    for(int i=0;i<35 && fixture();i++) {
-        t=snapshot(uia.Get());
-        if (!t.id.empty() && contains(uia.Get(),L"")) break;
-        Sleep(100);
-    }
+    Sleep(800); // Allow page autofocus before the very first UIA query.
     if (!fixture()) return 4;
-    wchar_t cls[60]{}; GetClassNameW(t.focus,cls,60); printf("class=%ls\n",cls);
-    printf("runtime-id=%zu empty=%d\n",t.id.size(),contains(uia.Get(),L""));
-    ComPtr<IUIAutomationElement> e;
-    if (SUCCEEDED(uia->GetFocusedElement(&e)) && e) {
-        CONTROLTYPEID type=0; BOOL focused=0,secret=0;
-        e->get_CurrentControlType(&type); e->get_CurrentHasKeyboardFocus(&focused); e->get_CurrentIsPassword(&secret);
-        printf("type=%d focused=%d password=%d editable=%d\n",type,focused,secret,editable(e.Get()));
-    }
+
     if (!fixture() || !contains(uia.Get(),L"")) return 5;
     DWORD before=GetClipboardSequenceNumber();
     std::wstring phrase=L"Привет, Vox 42!";
-    if (!fixture() || !insertText(uia.Get(),t,phrase)) return 6;
+    if (!fixture() || !insertText(phrase)) return 6;
     Sleep(450);
     bool ok=contains(uia.Get(),phrase);
     printf("exact=%d clipboard-unchanged=%d\n",ok,before==GetClipboardSequenceNumber());

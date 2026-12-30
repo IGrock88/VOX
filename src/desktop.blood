@@ -53,21 +53,38 @@ test "reject invalid and reserved keys" {
     }
 }
 
-priv fn desktop(model: u64) -> u8 needs { Desktop, Native, std.sys.Fs, std.sys.Stdio } {
-    let requested = (std.sys.Fs.read_text("vox.hotkey") ?? "").trim()
+priv fn supports(pack: str, lang: str) -> bool {
+    match pack {
+        "en-ru-uk" => lang == "ru" || lang == "en" || lang == "uk",
+        "fr-de" => lang == "fr" || lang == "de",
+        "kk-ky" => lang == "kk" || lang == "ky",
+        "en-es-it-pt" => lang == "en" || lang == "es" || lang == "it" || lang == "pt",
+        _ => false,
+    }
+}
+
+test "package and language must match" {
+    assert supports("en-ru-uk", "uk")
+    assert !supports("fr-de", "ru")
+    assert !supports("../unknown", "ru")
+}
+
+priv fn desktop(model: u64, configured: str) -> u8 needs { Desktop, Native, std.sys.Fs, std.sys.Stdio } {
+    let hosted = !configured.is_empty()
+    let requested = if hosted { configured.clone() } else { (std.sys.Fs.read_text("vox.hotkey") ?? "").trim() }
     let previous = (std.sys.Fs.read_text(".local/last.hotkey") ?? "Ctrl+Alt+Space").trim()
-    let registered = Desktop.start(hotkey(requested), hotkey(previous))
+    let registered = Desktop.start(hotkey(requested), if hosted { 0 } else { hotkey(previous) })
     if registered <= 0 {
         std.sys.Stdio.eprintln("Не удалось запустить Vox. Проверьте сочетание в vox.hotkey и другие экземпляры.")
         return 4
     }
     defer { Desktop.shutdown() }
-    if registered == 1 {
+    if !hosted && registered == 1 {
         std.sys.write_text(".local/last.hotkey", requested) catch { _ => {
             std.sys.Stdio.eprintln("Не удалось сохранить сочетание")
         } }
         std.sys.Stdio.eprintln("Запись и остановка — $requested")
-    } else {
+    } else if !hosted {
         std.sys.Stdio.eprintln("Сочетание недоступно. Используется $previous")
     }
     std.sys.Stdio.eprintln("Esc — отмена. Скопировать результат или выйти можно через значок Vox в трее.")

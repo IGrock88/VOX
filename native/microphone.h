@@ -2,7 +2,7 @@
 #include <mmsystem.h>
 #include <vector>
 
-struct Microphone {
+struct VoxCapture {
     static constexpr DWORD capacity = 120 * 16000;
     static constexpr int frames = 640;
     HWAVEIN handle{};
@@ -12,12 +12,12 @@ struct Microphone {
     int peaks[16]{};
     ULONGLONG lastData{};
 
-    bool start() {
+    bool start(UINT device = WAVE_MAPPER) {
         pcm.clear();
         pcm.reserve(capacity);
         ZeroMemory(peaks, sizeof(peaks));
         WAVEFORMATEX format = {WAVE_FORMAT_PCM,1,16000,32000,2,16,0};
-        if (waveInOpen(&handle,WAVE_MAPPER,&format,0,0,CALLBACK_NULL)) return false;
+        if (waveInOpen(&handle,device,&format,0,0,CALLBACK_NULL)) return false;
         for (int i=0; i<8; ++i) {
             auto &h = headers[i];
             h = {};

@@ -1,6 +1,9 @@
 namespace vox
 
 priv extern service Native {
+    fn configure(pack: [u8], language: [u8], device: u32, parent: u32, hold: u32) -> i32 = "vox_configure"
+    fn meter() -> u8 = "vox_meter"
+    fn inputs() -> u8 = "vox_inputs"
     fn load() -> u64 = "vox_load"
     fn release(model: u64) = "tinyasr_free"
     fn begin(model: u64) -> u64 = "vox_begin"
@@ -86,6 +89,18 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             std.sys.Stdio.eprintln("vox.exe <file.wav> ... | --mic | --global")
             return 1
         }
+        if args[0] == "--meter" { return Native.meter() }
+        if args[0] == "--devices" { return Native.inputs() }
+        let hold = args[0] == "--host-hold"
+        let hosted = args[0] == "--host" || hold
+        let probe = args[0] == "--probe"
+        if hosted || probe {
+            if args.len() != 6 || !supports(args[1], args[2]) { return 1 }
+            let device = std.num.parse_u64(args[3]) ?? 0
+            let parent = std.num.parse_u64(args[5]) ?? 0
+            if device > 65535 || parent > 4294967295 || (hosted && parent == 0) { return 1 }
+            if Native.configure(args[1], args[2], device.to_u32(), parent.to_u32(), if hold { 1 } else { 0 }) == 0 { return 1 }
+        }
         let start = Native.now()
         let model = Native.load()
         if model == 0 {
@@ -95,7 +110,14 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         defer { Native.release(model) }
         let elapsed = Native.now() - start
         std.sys.Stdio.eprintln("load_ms=$elapsed")
-        if args[0] == "--global" { return desktop(model) }
+        if probe || hosted {
+            let file = Native.begin(model)
+            if file == 0 { return 2 }
+            Native.close(file)
+            if probe { return 0 }
+            return desktop(model, args[4])
+        }
+        if args[0] == "--global" { return desktop(model, "") }
         if args[0] == "--mic" { return interactive(model)? }
         let status: u8 = 0
         for path in args {

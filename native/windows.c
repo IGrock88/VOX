@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <conio.h>
+#include <stdio.h>
 #include <string.h>
 #include "tinyasr.h"
 
@@ -13,14 +14,30 @@ uint64_t vox_now(void) {
 }
 
 // C handles are opaque to Blood. The caller releases files before their model.
+static char model_path[80] = ".local/en-ru-uk.tzf";
+static char language[8] = "ru";
+unsigned vox_device = WAVE_MAPPER;
+unsigned vox_parent = 0, vox_hold = 0;
+
+int vox_configure(const char *pack, size_t length, const char *lang, size_t count, unsigned device, unsigned parent, unsigned hold) {
+    vox_hold = hold;
+    if (length > 40 || count != 2) return 0;
+    if (parent && GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_PIPE) return 0;
+    sprintf_s(model_path, sizeof(model_path), ".local/%.*s.tzf", (int)length, pack);
+    memcpy(language, lang, count);
+    vox_device = device ? device - 1 : WAVE_MAPPER;
+    vox_parent = parent;
+    return 1;
+}
+
 tinyasr_models *vox_load(void) {
-    tinyasr_models *model = tinyasr_load_file(".local/en-ru-uk.tzf", ".local/silero_vad.onnx", NULL, 0);
+    tinyasr_models *model = tinyasr_load_file(model_path, ".local/silero_vad.onnx", NULL, 0);
     if (model) tinyasr_set_threads(model, 4);
     return model;
 }
 
 tinyasr_file *vox_begin(tinyasr_models *model) {
-    return tinyasr_file_new(model, "ru", 0, NULL, 0);
+    return tinyasr_file_new(model, language, 0, NULL, 0);
 }
 
 void vox_push(tinyasr_file *file, const unsigned char *bytes, size_t n) {
