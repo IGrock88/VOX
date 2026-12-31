@@ -7,6 +7,7 @@ using System.Xml.Serialization;
 
 public class Preferences {
     public string Pack="en-ru-uk", Language="ru", Key="Ctrl+Alt+Space", Device="";
+    public string InterfaceLanguage;
     public bool History=true, Hold=false;
     public bool ShowResultNotice=true, Diagnostics=false;
     public bool KeyboardInput=false, KeepDictation=false;
@@ -55,7 +56,7 @@ sealed class Store : IDisposable {
     [DllImport(Dll)] static extern IntPtr sqlite3_column_text16(IntPtr cmd,int index);
     IntPtr db;
     public Store(){
-        if(sqlite3_open16("history.sqlite",out db)!=0) throw new IOException("Не удалось открыть историю");
+        if(sqlite3_open16("history.sqlite",out db)!=0) throw new IOException(Ui.T("Could not open history","Не удалось открыть историю"));
         try{
             Query("PRAGMA secure_delete=ON");
             Query("CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, utc INTEGER, ms INTEGER, lang TEXT, phrase TEXT, original TEXT)");
@@ -72,7 +73,7 @@ sealed class Store : IDisposable {
     public void Dispose(){if(db!=IntPtr.Zero) sqlite3_close(db);db=IntPtr.Zero;}
     List<Entry> Query(string sql,params string[] args){
         IntPtr stmt;
-        if(sqlite3_prepare16_v2(db,sql,-1,out stmt,IntPtr.Zero)!=0) throw new IOException("Ошибка базы истории");
+        if(sqlite3_prepare16_v2(db,sql,-1,out stmt,IntPtr.Zero)!=0) throw new IOException(Ui.T("History database error","Ошибка базы истории"));
         try {
             for(int i=0;i<args.Length;i++)
                 if(sqlite3_bind_text16(stmt,i+1,args[i],-1,new IntPtr(-1))!=0) throw new IOException();
@@ -87,7 +88,7 @@ sealed class Store : IDisposable {
                     Text=Marshal.PtrToStringUni(sqlite3_column_text16(stmt,4)),
                     Original=Marshal.PtrToStringUni(sqlite3_column_text16(stmt,5))});
             }
-            if(rc!=101) throw new IOException("Не удалось изменить историю");
+            if(rc!=101) throw new IOException(Ui.T("Could not update history","Не удалось изменить историю"));
             return rows;
         } finally {sqlite3_finalize(stmt);}
     }

@@ -21,6 +21,11 @@ struct Result { const char *bytes; size_t size; int error; };
 
 extern "C" unsigned vox_parent, vox_device, vox_hold;
 static HANDLE owner;
+// Only the window thread reads or changes the presentation language.
+static bool english=false;
+static const wchar_t* localized(const wchar_t* en,const wchar_t* ru){
+    return english ? en : ru;
+}
 static void emitEvent(const std::string &line) {
     if (!vox_parent) return;
     std::string msg=line+"\n";
@@ -155,9 +160,9 @@ struct Session {
 
     void resultNotice(char code) {
         if (phase!=Phase::idle || last.empty()) return;
-        if (code=='H') notice=L"✓ Распознано · Текст доступен в трее и истории";
-        else if (code=='N') notice=L"✓ Распознано · Текст доступен в трее";
-        else if (code=='F') notice=L"Вставка не удалась · Скопируйте из трея";
+        if (code=='H') notice=localized(L"✓ Text available in the tray and history",L"✓ Распознано · Текст доступен в трее и истории");
+        else if (code=='N') notice=localized(L"✓ Text available in the tray",L"✓ Распознано · Текст доступен в трее");
+        else if (code=='F') notice=localized(L"Paste failed · Copy from tray",L"Вставка не удалась · Скопируйте из трея");
         else return;
         panel.position(notice.c_str());
         until=GetTickCount64()+(code=='F'?3300:2000);
@@ -177,7 +182,7 @@ struct Session {
         emitEvent("idle");
         until = GetTickCount64()+3300;
         if (notice.empty()) ShowWindow(panel.hwnd,SW_HIDE);
-        else { panel.position(); InvalidateRect(panel.hwnd,nullptr,FALSE); }
+        else { panel.position(notice.c_str()); InvalidateRect(panel.hwnd,nullptr,FALSE); }
     }
 
     void cancel() {
@@ -198,7 +203,7 @@ struct Session {
             stopWatching();
             if (!mic.stop(true)) {
                 traceEvent(serial,"stop_error");
-                return idle(L"Ошибка микрофона");
+                return idle(localized(L"Microphone error",L"Ошибка микрофона"));
             }
             traceEvent(serial,"mic_stopped",releasedAt ? GetTickCount64()-releasedAt : 0);
             phase = Phase::decoding;
@@ -206,7 +211,7 @@ struct Session {
             SetEvent(audio);
         } else if (phase == Phase::idle) {
             if (!RegisterHotKey(panel.hwnd,Cancel,MOD_NOREPEAT,VK_ESCAPE))
-                return idle(L"Клавиша Esc занята");
+                return idle(localized(L"Esc is in use",L"Клавиша Esc занята"));
             last.clear();
             testing=test;
             ++serial;
@@ -219,7 +224,7 @@ struct Session {
             if(vox_hold && !test && !watchingRelease) traceEvent(serial,"poll_only");
             pause={};
             context=dictionary.empty() ? "" : termsFor(dictionary,activeExe());
-            if (!mic.start(vox_parent ? Inputs::selected() : vox_device)) return idle(L"Микрофон недоступен");
+            if (!mic.start(vox_parent ? Inputs::selected() : vox_device)) return idle(localized(L"Microphone unavailable",L"Микрофон недоступен"));
             phase = Phase::recording;
             traceEvent(serial,"mic_started");
             active=serial;
@@ -233,8 +238,8 @@ struct Session {
     void receive(const Result &result) {
         if (phase == Phase::cancelled) return idle();
         if (phase != Phase::decoding) return;
-        if (result.error) return idle(L"Ошибка распознавания");
-        if (!result.size) return idle(L"Речь не обнаружена");
+        if (result.error) return idle(localized(L"Transcription failed",L"Ошибка распознавания"));
+        if (!result.size) return idle(localized(L"No speech detected",L"Речь не обнаружена"));
         // Blood separates the optional original from formatted text with a tab.
         // Avoid CR/LF inside the single-line pipe protocol.
         std::string text(result.bytes,result.size);
@@ -250,7 +255,7 @@ struct Session {
             return idle();
         }
         int n = MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),(int)text.size(),nullptr,0);
-        if (!n) return idle(L"Ошибка текста");
+        if (!n) return idle(localized(L"Text conversion failed",L"Ошибка текста"));
         last.resize(n);
         MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),(int)text.size(),last.data(),n);
         phase = Phase::settling;
@@ -309,6 +314,7 @@ struct Session {
         if (owner && WaitForSingleObject(owner,0)!=WAIT_TIMEOUT) { quit=true; return; }
         if (vox_parent) {
             char c=command();
+            if (c=='E' || c=='U') english=c=='E';
             if (c=='L') { diagnostics=true; traceEvent(active.load(),"enabled"); }
             if (c=='D') diagnostics=false;
             if (c=='H' || c=='N' || c=='F') resultNotice(c);
@@ -341,7 +347,7 @@ struct Session {
         if (phase == Phase::recording) {
             if (!mic.collect(true) || GetTickCount64()-mic.lastData > 2000) {
                 mic.stop(false);
-                return idle(L"Микрофон недоступен");
+                return idle(localized(L"Microphone unavailable",L"Микрофон недоступен"));
             }
             if (testing) emitEvent("level "+std::to_string(mic.peaks[15]));
             bool silent=!vox_hold && !testing && pause.finished(mic.pcm,pauseMs);
@@ -363,7 +369,7 @@ struct Session {
                           (original.empty()?utf8:original+"\t"+utf8));
                 original.clear();
             }
-            return idle(sent || vox_parent ? L"" : L"Vox в трее → Скопировать");
+            return idle(sent || vox_parent ? L"" : localized(L"Vox in tray → Copy",L"Vox в трее → Скопировать"));
         }
         InvalidateRect(panel.hwnd,nullptr,FALSE);
     }
@@ -372,17 +378,17 @@ struct Session {
         if (phase == Phase::recording) {
             unsigned seconds = (unsigned)mic.pcm.size()/16000;
             wchar_t label[40];
-            swprintf_s(label,L"Запись    %02u:%02u",seconds/60,seconds%60);
+            swprintf_s(label,localized(L"Recording    %02u:%02u",L"Запись    %02u:%02u"),seconds/60,seconds%60);
             panel.paint(label,mic.peaks,false);
         } else if (phase == Phase::idle) panel.paint(notice.c_str(),nullptr,false);
-        else panel.paint(L"Распознавание…",nullptr,true);
+        else panel.paint(localized(L"Transcribing…",L"Распознавание…"),nullptr,true);
     }
 
     void menu() {
         HMENU menu = CreatePopupMenu();
         AppendMenuW(menu,MF_STRING | (last.empty() || phase!=Phase::idle ? MF_GRAYED:0),
-                    Copy,L"Скопировать текст");
-        AppendMenuW(menu,MF_STRING,Quit,L"Выйти из Vox");
+                    Copy,localized(L"Copy text",L"Скопировать текст"));
+        AppendMenuW(menu,MF_STRING,Quit,localized(L"Quit Vox",L"Выйти из Vox"));
         POINT p; GetCursorPos(&p);
         SetForegroundWindow(panel.hwnd);
         auto command = TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,panel.hwnd,nullptr);
@@ -390,7 +396,7 @@ struct Session {
         PostMessageW(panel.hwnd,WM_NULL,0,0);
         if (command==Quit) quit=true;
         if (command==Copy && phase==Phase::idle)
-            idle(copyText(panel.hwnd,last) ? L"Текст скопирован" : L"Буфер обмена занят");
+            idle(copyText(panel.hwnd,last) ? localized(L"Text copied",L"Текст скопирован") : localized(L"Clipboard busy",L"Буфер обмена занят"));
     }
 
     bool bind(unsigned key) {
@@ -422,7 +428,7 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 if(app.phase==Phase::cancelled) app.idle();
                 else {
                     emitEvent("model-error");
-                    app.idle(L"Не удалось загрузить модель. Проверьте пакет.");
+                    app.idle(localized(L"Model unavailable. Check language pack.",L"Не удалось загрузить модель. Проверьте пакет."));
                 }
             }
             return 0;
@@ -449,6 +455,7 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 static DWORD WINAPI uiThread(void*) {
+    english=vox_parent && toolSetting(L"VOX_UI_LANGUAGE")!=L"ru";
     app.dictionary=toolSetting(L"VOX_TERMS");
     unsigned ms=_wtoi(toolSetting(L"VOX_PAUSE_MS").c_str());
     if(ms>=500 && ms<=10000)app.pauseMs=ms;

@@ -11,7 +11,7 @@ class Input {
     public string Id="", Name;
     public bool Enabled=true;
     public static List<Input> Devices(){
-        var system=new Input{Name="Системный по умолчанию"};
+        var system=new Input{Name=Ui.T("System default","Системный по умолчанию")};
         var devices=new List<Input>{system};
         using(var p=Process.Start(Pack.ProcessInfo("--devices","."))){
             string line;
@@ -65,6 +65,7 @@ sealed class Engine : IDisposable {
         var info=Pack.ProcessInfo((p.Hold?"--host-hold ":"--host ")+p.Pack+" "+p.Language+" 0 "+p.Key+" "+Process.GetCurrentProcess().Id,".");
         info.RedirectStandardInput=true;
         logEnabled=p.Diagnostics;
+        info.EnvironmentVariables["VOX_UI_LANGUAGE"]=Ui.Language;
         info.EnvironmentVariables["VOX_DIAGNOSTICS"]=logEnabled?"1":"0";
         info.EnvironmentVariables["VOX_DENOISE"]=p.Denoise?"1":"0";
         info.EnvironmentVariables["VOX_INPUT_ID"]=p.Device;

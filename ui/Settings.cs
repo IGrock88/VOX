@@ -18,7 +18,7 @@ partial class Vox {
     }
     void StartupRow(){
         var state=startupSetting.State();
-        var check=Option("Запускать при входе в Windows",state);
+        var check=Option(Ui.T("Start Vox when I sign in to Windows","Запускать при входе в Windows"),state);
         bool restoring=false;
         RoutedEventHandler changed=delegate{
             if(restoring)return;
@@ -28,12 +28,12 @@ partial class Vox {
                 restoring=true;
                 check.IsChecked=startupSetting.State();
                 restoring=false;
-                Say("Не удалось изменить автозапуск. Проверьте права доступа и путь к Vox.");
-            } else Say(actual==true?"Автозапуск включён":"Автозапуск выключен");
+                Say(Ui.T("Could not change startup settings. Check permissions and the path to Vox.","Не удалось изменить автозапуск. Проверьте права доступа и путь к Vox."));
+            } else Say(actual==true?Ui.T("Launch at sign-in enabled","Автозапуск включён"):Ui.T("Launch at sign-in disabled","Автозапуск выключен"));
         };
         check.Checked+=changed;
         check.Unchecked+=changed;
-        var notify=Option("Показывать уведомление после диктовки",prefs.ShowResultNotice);
+        var notify=Option(Ui.T("Show a notification after dictation","Показывать уведомление после диктовки"),prefs.ShowResultNotice);
         notify.IsEnabled=!switching;
         RoutedEventHandler saveNotice=delegate{
             prefs.ShowResultNotice=notify.IsChecked==true;
@@ -42,9 +42,9 @@ partial class Vox {
         notify.Checked+=saveNotice;
         notify.Unchecked+=saveNotice;
         content.Children.Add(Card(check,Text(state.HasValue
-            ?"Vox откроется в трее без заставки. Микрофон останется выключенным."
-            :"Windows не разрешила проверить автозапуск.",12,Dim),Rule(),notify,
-            Text("На 2 секунды показать, где найти распознанный текст.",12,Dim)));
+            ?Ui.T("Vox starts in the tray without a splash screen. The microphone stays off.","Vox откроется в трее без заставки. Микрофон останется выключенным.")
+            :Ui.T("Windows blocked access to startup settings.","Windows не разрешила проверить автозапуск."),12,Dim),Rule(),notify,
+            Text(Ui.T("Show where to find your text for two seconds.","На 2 секунды показать, где найти распознанный текст."),12,Dim)));
     }
     Process meter;
     ProgressBar level;
@@ -60,20 +60,21 @@ partial class Vox {
     }
     string DeviceName(){
         var current=devices.FirstOrDefault(x=>x.Id==prefs.Device);
-        return current==null?"Устройство недоступно":current.Name;
+        return current==null?Ui.T("Device unavailable","Устройство недоступно"):current.Name;
     }
     void Settings(){
-        Label("Приложение");
+        Label(Ui.T("Application","Приложение"));
+        LanguageRow();
         StartupRow();
-        Label("Устройство ввода");
+        Label(Ui.T("Input device","Устройство ввода"));
         var box=new ComboBox{ToolTip=DeviceName(),MaxDropDownHeight=276,Margin=new Thickness(0,4,0,0)};
         foreach(var device in devices){
-            box.Items.Add(new ComboBoxItem{Content=device.Name+(device.Enabled?"":"  ·  Недоступно"),
+            box.Items.Add(new ComboBoxItem{Content=device.Name+(device.Enabled?"":Ui.T("  ·  Unavailable","  ·  Недоступно")),
                 IsEnabled=device.Enabled,Opacity=device.Enabled?1:0.5});
         }
         box.SelectedIndex=devices.FindIndex(x=>x.Id==prefs.Device);
         if(box.SelectedIndex<0){
-            box.Items.Add(new ComboBoxItem{Content="Выбранный микрофон недоступен",IsEnabled=false});
+            box.Items.Add(new ComboBoxItem{Content=Ui.T("Selected microphone unavailable","Выбранный микрофон недоступен"),IsEnabled=false});
             box.SelectedIndex=devices.Count;
         }
         box.IsEnabled=!engine.Busy && !switching && !learning;
@@ -84,12 +85,12 @@ partial class Vox {
             Apply(next,true);
         };
         var refresh=Btn("\uE72C",()=>{devices=Input.Devices();Render();});
-        refresh.FontFamily=new FontFamily("Segoe MDL2 Assets");refresh.ToolTip="Обновить устройства";
+        refresh.FontFamily=new FontFamily("Segoe MDL2 Assets");refresh.ToolTip=Ui.T("Refresh devices","Обновить устройства");
         var picker=new DockPanel();DockPanel.SetDock(refresh,Dock.Right);refresh.Margin=new Thickness(7,4,0,0);
         picker.Children.Add(refresh);picker.Children.Add(box);
         level=Progress(0);
-        levelText=Text(meter==null?"Уровень микрофона":"Микрофон включён · 10 с",12,Dim);
-        var check=Btn(meter==null?"Проверить уровень":"Остановить",()=>{
+        levelText=Text(meter==null?Ui.T("Microphone level","Уровень микрофона"):Ui.T("Microphone on · 10 s","Микрофон включён · 10 с"),12,Dim);
+        var check=Btn(meter==null?Ui.T("Check level","Проверить уровень"):Ui.T("Stop","Остановить"),()=>{
             if(meter==null) StartMeter(); else {StopMeter();Render();}
         });
         check.FontSize=12;check.Padding=new Thickness(10,5,10,5);
@@ -97,7 +98,7 @@ partial class Vox {
         DockPanel.SetDock(check,Dock.Right);
         var bar=new DockPanel();
         bar.Children.Add(check);bar.Children.Add(levelText);
-        var denoise=Option("Шумоподавление",prefs.Denoise);
+        var denoise=Option(Ui.T("Noise reduction","Шумоподавление"),prefs.Denoise);
         denoise.IsEnabled=box.IsEnabled;
         denoise.Click+=delegate{
             if(engine.Busy || switching){denoise.IsChecked=prefs.Denoise;return;}
@@ -107,9 +108,9 @@ partial class Vox {
             Apply(next);
         };
         content.Children.Add(Card(picker,level,bar,Rule(),denoise,
-            Text("Ослабляет низкочастотный гул при диктовке и в тесте.",12,Dim)));
-        Label("Тест распознавания");
-        testButton=Btn(testing?"Остановить":"Тест",()=>{
+            Text(Ui.T("Reduces low-frequency hum during dictation and tests.","Ослабляет низкочастотный гул при диктовке и в тесте."),12,Dim)));
+        Label(Ui.T("Test transcription","Тест распознавания"));
+        testButton=Btn(testing?Ui.T("Stop","Остановить"):Ui.T("Test","Тест"),()=>{
             StopMeter();
             if(!testing) {sample="";output.Text="";}
             engine.Command("T");
@@ -117,81 +118,81 @@ partial class Vox {
         testButton.IsEnabled=engine.Ready && !switching && !learning && (!engine.Busy || testing);
         output=new TextBox{IsReadOnly=true,Text=sample,MinHeight=64,MaxHeight=120,TextWrapping=TextWrapping.Wrap,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(0,6,0,4)};
-        content.Children.Add(Card(Row(engine.Ready?"Проверочная фраза":"Сначала установите пакет",testButton,
-            "Нажмите ещё раз для расшифровки. Тест не сохраняется."),output));
-        Label("Управление");
-        var record=Btn(learning?"Нажмите клавиши…":prefs.Key,()=>{
-            StopMeter();engine.Command("P");learning=true;Render();Say("Нажмите сочетание. Esc — отмена");
+        content.Children.Add(Card(Row(engine.Ready?Ui.T("Test phrase","Проверочная фраза"):Ui.T("Install a pack first","Сначала установите пакет"),testButton,
+            Ui.T("Press again to transcribe. Test recordings are not saved.","Нажмите ещё раз для расшифровки. Тест не сохраняется.")),output));
+        Label(Ui.T("Controls","Управление"));
+        var record=Btn(learning?Ui.T("Press keys…","Нажмите клавиши…"):prefs.Key,()=>{
+            StopMeter();engine.Command("P");learning=true;Render();Say(Ui.T("Press a shortcut. Esc to cancel","Нажмите сочетание. Esc — отмена"));
         });
         record.IsEnabled=!switching && !engine.Busy;
-        var mode=Choose(new[]{"По нажатию","Удержание"}.ToList(),prefs.Hold?1:0,i=>{
+        var mode=Choose(new[]{Ui.T("Toggle","По нажатию"),Ui.T("Hold","Удержание")}.ToList(),prefs.Hold?1:0,i=>{
             var next=prefs.Clone();next.Hold=i==1;Apply(next);
         });
         mode.IsEnabled=!switching && !engine.Busy && !learning;
         var hint=prefs.Key.StartsWith("Alt+",StringComparison.Ordinal) && prefs.Key.LastIndexOf('+')==3
-            ?"Если поле теряет фокус из-за Alt, попробуйте Ctrl+Alt+Space.":null;
-        content.Children.Add(Card(Row("Горячая клавиша",record,hint),Rule(),Row("Режим записи",mode,
-            prefs.Hold?"Для остановки отпустите любую клавишу сочетания":"Нажмите ещё раз для остановки")));
+            ?Ui.T("If Alt causes the field to lose focus, try Ctrl+Alt+Space.","Если поле теряет фокус из-за Alt, попробуйте Ctrl+Alt+Space."):null;
+        content.Children.Add(Card(Row(Ui.T("Keyboard shortcut","Горячая клавиша"),record,hint),Rule(),Row(Ui.T("Recording mode","Режим записи"),mode,
+            prefs.Hold?Ui.T("Release any key in the shortcut to stop","Для остановки отпустите любую клавишу сочетания"):Ui.T("Press again to stop","Нажмите ещё раз для остановки"))));
         var pauses=new[]{0,1000,1500,2000,3000,5000};
-        var pause=Choose(new[]{"Выключена","1 секунда","1,5 секунды","2 секунды","3 секунды","5 секунд"}.ToList(),
+        var pause=Choose(new[]{Ui.T("Off","Выключена"),Ui.T("1 second","1 секунда"),Ui.T("1.5 seconds","1,5 секунды"),Ui.T("2 seconds","2 секунды"),Ui.T("3 seconds","3 секунды"),Ui.T("5 seconds","5 секунд")}.ToList(),
             Math.Max(0,Array.IndexOf(pauses,prefs.PauseMs)),i=>{
                 var next=prefs.Clone();next.PauseMs=pauses[i];Apply(next);
             });
         pause.IsEnabled=mode.IsEnabled && !prefs.Hold;
-        content.Children.Add(Card(Row("Остановка по тишине",pause,prefs.Hold?
-            "Доступна в режиме «По нажатию».":"После начала речи запись завершится при паузе. Лимит — 10 минут.")));
-        Label("Производительность");
+        content.Children.Add(Card(Row(Ui.T("Stop on silence","Остановка по тишине"),pause,prefs.Hold?
+            Ui.T("Available in Toggle mode.","Доступна в режиме «По нажатию»."):Ui.T("Stop after a pause in speech. Maximum recording time is 10 minutes.","После начала речи запись завершится при паузе. Лимит — 10 минут."))));
+        Label(Ui.T("Performance","Производительность"));
         var minutes=new[]{0,1,2,5,15,30};
-        var unload=Choose(new[]{"Никогда","Через 1 минуту","Через 2 минуты","Через 5 минут","Через 15 минут","Через 30 минут"}.ToList(),
+        var unload=Choose(new[]{Ui.T("Never","Никогда"),Ui.T("After 1 minute","Через 1 минуту"),Ui.T("After 2 minutes","Через 2 минуты"),Ui.T("After 5 minutes","Через 5 минут"),Ui.T("After 15 minutes","Через 15 минут"),Ui.T("After 30 minutes","Через 30 минут")}.ToList(),
             Math.Max(0,Array.IndexOf(minutes,prefs.UnloadMinutes)),i=>{
                 var next=prefs.Clone();next.UnloadMinutes=minutes[i];Apply(next);
             });
         unload.IsEnabled=mode.IsEnabled;
-        content.Children.Add(Card(Row("Выгружать TinyASR при простое",unload,
-            "Освобождает память. После паузы запись начнётся сразу, а первый результат может появиться чуть позже.")));
-        Label("Диагностика");
-        var logging=Option("Вести журнал диктовки",prefs.Diagnostics);
+        content.Children.Add(Card(Row(Ui.T("Unload TinyASR when idle","Выгружать TinyASR при простое"),unload,
+            Ui.T("Frees memory. Recording starts immediately, but the first result may take a little longer.","Освобождает память. После паузы запись начнётся сразу, а первый результат может появиться чуть позже."))));
+        Label(Ui.T("Diagnostics","Диагностика"));
+        var logging=Option(Ui.T("Log dictation events","Вести журнал диктовки"),prefs.Diagnostics);
         logging.IsEnabled=!switching;
         RoutedEventHandler changeLog=delegate{
             prefs.Diagnostics=logging.IsChecked==true;
             prefs.Save();
             engine.EnableDiagnostics(prefs.Diagnostics);
-            Say(prefs.Diagnostics?"Журнал включён":"Журнал выключен");
+            Say(prefs.Diagnostics?Ui.T("Logging enabled","Журнал включён"):Ui.T("Logging disabled","Журнал выключен"));
         };
         logging.Checked+=changeLog;
         logging.Unchecked+=changeLog;
-        var openLog=Btn("Открыть журнал",()=>{
+        var openLog=Btn(Ui.T("Open log","Открыть журнал"),()=>{
             var path=System.IO.Path.GetFullPath(Engine.LogName);
-            if(!System.IO.File.Exists(path)){Say("Журнал ещё пуст. Включите его и начните диктовку.");return;}
+            if(!System.IO.File.Exists(path)){Say(Ui.T("The log is empty. Enable logging and start dictating.","Журнал ещё пуст. Включите его и начните диктовку."));return;}
             try{Process.Start(System.IO.Path.Combine(Environment.SystemDirectory,"notepad.exe"),"\""+path+"\"");}
-            catch(System.ComponentModel.Win32Exception){Say("Журнал доступен в папке %LOCALAPPDATA%\\Vox.");}
+            catch(System.ComponentModel.Win32Exception){Say(Ui.T("Find the log in %LOCALAPPDATA%\\Vox.","Журнал доступен в папке %LOCALAPPDATA%\\Vox."));}
         });
-        content.Children.Add(Card(logging,Row("События и время",openLog,
-            "Отпускание клавиши, запись и распознавание. Без аудио и текста диктовок.")));
-        Label("Вывод");
-        var method=Choose(new[]{"Буфер обмена (авто)","Эмуляция клавиатуры"}.ToList(),prefs.KeyboardInput?1:0,i=>{
+        content.Children.Add(Card(logging,Row(Ui.T("Events and timing","События и время"),openLog,
+            Ui.T("Key release, recording and transcription. No audio or dictated text.","Отпускание клавиши, запись и распознавание. Без аудио и текста диктовок."))));
+        Label(Ui.T("Output","Вывод"));
+        var method=Choose(new[]{Ui.T("Clipboard (auto)","Буфер обмена (авто)"),Ui.T("Simulate typing","Эмуляция клавиатуры")}.ToList(),prefs.KeyboardInput?1:0,i=>{
             var next=prefs.Clone();next.KeyboardInput=i==1;Apply(next);
         });
-        var clipboard=Choose(new[]{"Восстанавливать","Оставлять диктовку"}.ToList(),prefs.KeepDictation?1:0,i=>{
+        var clipboard=Choose(new[]{Ui.T("Restore clipboard","Восстанавливать"),Ui.T("Keep dictated text","Оставлять диктовку")}.ToList(),prefs.KeepDictation?1:0,i=>{
             var next=prefs.Clone();next.KeepDictation=i==1;Apply(next);
         });
         method.IsEnabled=!switching && !engine.Busy && !learning;
         clipboard.IsEnabled=method.IsEnabled && !prefs.KeyboardInput;
-        content.Children.Add(Card(Row("Метод вставки",method,prefs.KeyboardInput?
-            "Ввод без буфера обмена.":"Vox выберет команду вставки по полю ввода."),Rule(),
-            Row("После вставки",clipboard,prefs.KeyboardInput?"Буфер не используется.":
-                prefs.KeepDictation?"В буфере останется текст диктовки.":"Vox вернёт прежнее содержимое буфера.")));
-        Label("История");
-        var keep=Btn(prefs.History?"Включено":"Выключено",()=>{
+        content.Children.Add(Card(Row(Ui.T("Insertion method","Метод вставки"),method,prefs.KeyboardInput?
+            Ui.T("Type without using the clipboard.","Ввод без буфера обмена."):Ui.T("Vox picks the paste command for the active field.","Vox выберет команду вставки по полю ввода.")),Rule(),
+            Row(Ui.T("After pasting","После вставки"),clipboard,prefs.KeyboardInput?Ui.T("Clipboard is not used.","Буфер не используется."):
+                prefs.KeepDictation?Ui.T("Dictated text stays on the clipboard.","В буфере останется текст диктовки."):Ui.T("Vox restores the previous clipboard contents.","Vox вернёт прежнее содержимое буфера."))));
+        Label(Ui.T("History","История"));
+        var keep=Btn(prefs.History?Ui.T("On","Включено"):Ui.T("Off","Выключено"),()=>{
             prefs.History=!prefs.History;prefs.Save();Render();
         },prefs.History);
         var days=new[]{1,7,30,90,0};
-        var retention=Choose(new[]{"1 день","7 дней","30 дней","90 дней","Бессрочно"}.ToList(),Array.IndexOf(days,prefs.Days),i=>{
+        var retention=Choose(new[]{Ui.T("1 day","1 день"),Ui.T("7 days","7 дней"),Ui.T("30 days","30 дней"),Ui.T("90 days","90 дней"),Ui.T("Forever","Бессрочно")}.ToList(),Array.IndexOf(days,prefs.Days),i=>{
             if(days[i]!=0 && (prefs.Days==0 || days[i]<prefs.Days) &&
-                !Confirm("Удалить записи старше нового срока?")){Render();return;}
+                !Confirm(Ui.T("Delete entries older than the new retention period?","Удалить записи старше нового срока?"))){Render();return;}
             prefs.Days=days[i];prefs.Save();db.Prune(prefs.Days);
         });
-        content.Children.Add(Card(Row("Сохранять диктовки",keep,"На этом компьютере, без аудио"),Rule(),Row("Срок хранения",retention)));
+        content.Children.Add(Card(Row(Ui.T("Save dictations","Сохранять диктовки"),keep,Ui.T("On this PC, without audio","На этом компьютере, без аудио")),Rule(),Row(Ui.T("Keep history for","Срок хранения"),retention)));
     }
     void EndCheck(){
         StopMeter();
@@ -217,7 +218,7 @@ partial class Vox {
                 if(meter==p)ShowLevel(line);
             if(meter==p){
                 p.WaitForExit();
-                if(p.ExitCode!=0)Say("Нет сигнала. Проверьте устройство и доступ к микрофону.");
+                if(p.ExitCode!=0)Say(Ui.T("No signal. Check the device and microphone permissions.","Нет сигнала. Проверьте устройство и доступ к микрофону."));
             }
         }catch(System.IO.IOException){}
         finally {

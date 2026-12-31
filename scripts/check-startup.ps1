@@ -29,9 +29,18 @@ foreach($enable in $true,$false){
         Start-Sleep -Milliseconds 850
         $p.Refresh()
         $window=[Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-        (Find-VoxControl $window 'Настройки').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        if(Find-VoxControl $window 'Choose a display language'){
+            (Find-VoxControl $window 'Русский').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Start-Sleep -Seconds 1
+            $p.Refresh()
+            $window=[Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+        }
+        $settings=Find-VoxControl $window 'Настройки'
+        $label='Запускать при входе в Windows'
+        if(!$settings){$settings=Find-VoxControl $window 'Settings';$label='Start Vox when I sign in to Windows'}
+        $settings.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         Start-Sleep -Milliseconds 400
-        $check=(Find-VoxControl $window 'Запускать при входе в Windows').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        $check=(Find-VoxControl $window $label).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
         if(($check.Current.ToggleState -eq 'On') -eq $enable){throw 'Wrong initial state'}
         $check.Toggle()
         Start-Sleep -Milliseconds 300

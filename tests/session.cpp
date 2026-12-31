@@ -30,6 +30,17 @@ int main() {
     vox_deliver("",0,0);
     app.tick();
     assert(app.notice==L"Речь не обнаружена");
+    english=true;
+    app.phase=Phase::decoding;
+    vox_deliver("",0,0);
+    app.tick();
+    assert(app.notice==L"No speech detected");
+    app.phase=Phase::decoding;
+    vox_deliver("",0,1);
+    app.tick();
+    assert(app.notice==L"Transcription failed");
+    english=false;
+    puts("OK: English and Russian overlay notices");
     app.phase=Phase::decoding;
     vox_deliver("",0,1);
     app.tick();

@@ -10,24 +10,26 @@ using System.Collections.Generic;
 using System.Diagnostics;
 
 class Pack {
-    public readonly string Id, Hash, Name;
+    public readonly string Id, Hash;
+    readonly Func<string> name;
+    public string Name {get{return name();}}
     public readonly long Bytes;
     public readonly string[] Codes;
     public const string Rev="c2e03f26442ab2e4b9e14c3919a85eede2f86d84";
     public const string Vad="silero_vad.onnx";
     public const string VadHash="4F4FD094F7D05A852D037C5C190C91FD2C0B87047F4F788DA63AD7322E7FBC13";
     public static readonly Pack[] All={
-        new Pack("en-ru-uk",33400935,"5215D4E6C90B9C119F1267862D83833BA5B6EA9C28C5DF4EBEFE4265E26F2F53","Русский, английский, украинский"),
-        new Pack("fr-de",32274593,"BAD824503AE2250ABAB9004E36E863746E540209E01200A2294314E185A6B226","Французский, немецкий"),
-        new Pack("kk-ky",37766871,"8CEBF29C2F128FBBEED46A93681F47303DC80D0418A723671BA56FE2C2DA1F06","Казахский, кыргызский"),
-        new Pack("en-es-it-pt",32201841,"7F2DCFCF16ABD076769291AFF538AFA48AE08697C1EC69B90C7B9896F28B2E20","Испанский, итальянский, португальский, английский")
+        new Pack("en-ru-uk",33400935,"5215D4E6C90B9C119F1267862D83833BA5B6EA9C28C5DF4EBEFE4265E26F2F53",()=>Ui.T("Russian, English, Ukrainian","Русский, английский, украинский")),
+        new Pack("fr-de",32274593,"BAD824503AE2250ABAB9004E36E863746E540209E01200A2294314E185A6B226",()=>Ui.T("French, German","Французский, немецкий")),
+        new Pack("kk-ky",37766871,"8CEBF29C2F128FBBEED46A93681F47303DC80D0418A723671BA56FE2C2DA1F06",()=>Ui.T("Kazakh, Kyrgyz","Казахский, кыргызский")),
+        new Pack("en-es-it-pt",32201841,"7F2DCFCF16ABD076769291AFF538AFA48AE08697C1EC69B90C7B9896F28B2E20",()=>Ui.T("Spanish, Italian, Portuguese, English","Испанский, итальянский, португальский, английский"))
     };
-    public static readonly Dictionary<string,string> Names=new Dictionary<string,string>{
-        {"ru","Русский"},{"en","Английский"},{"uk","Украинский"},{"de","Немецкий"},{"fr","Французский"},
-        {"kk","Казахский"},{"ky","Кыргызский"},{"es","Испанский"},{"it","Итальянский"},{"pt","Португальский"}
-    };
-    Pack(string id,long bytes,string sha,string name){
-        Id=id; Bytes=bytes; Hash=sha; Codes=id.Split('-'); Name=name;
+    public static Dictionary<string,string> Names {get{return new Dictionary<string,string>{
+        {"ru",Ui.T("Russian","Русский")},{"en",Ui.T("English","Английский")},{"uk",Ui.T("Ukrainian","Украинский")},{"de",Ui.T("German","Немецкий")},{"fr",Ui.T("French","Французский")},
+        {"kk",Ui.T("Kazakh","Казахский")},{"ky",Ui.T("Kyrgyz","Кыргызский")},{"es",Ui.T("Spanish","Испанский")},{"it",Ui.T("Italian","Итальянский")},{"pt",Ui.T("Portuguese","Португальский")}
+    };}}
+    Pack(string id,long bytes,string sha,Func<string> name){
+        Id=id; Bytes=bytes; Hash=sha; Codes=id.Split('-'); this.name=name;
     }
     public string FileName {get{return Id+".tzf";}}
     public bool Installed {get{return File.Exists(".local/"+FileName)&&File.Exists(".local/"+Vad);}}
@@ -63,7 +65,7 @@ class Pack {
     public static void Expand(string file,string sha,string output,CancellationToken token){
         using(var h=SHA256.Create())
         using(var f=File.OpenRead(file)){
-            if(BitConverter.ToString(h.ComputeHash(f)).Replace("-","")!=sha) throw new InvalidDataException("Контрольная сумма");
+            if(BitConverter.ToString(h.ComputeHash(f)).Replace("-","")!=sha) throw new InvalidDataException(Ui.T("Checksum","Контрольная сумма"));
             token.ThrowIfCancellationRequested();
             f.Position=0;
             using(var zip=new GZipStream(f,CompressionMode.Decompress))

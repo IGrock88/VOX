@@ -1,5 +1,5 @@
 # After build.ps1 and fixture.ps1. Use an independent test profile with synthetic audio.
-param([int]$Seconds=5,[switch]$ColdTray,[switch]$WaitForUnload)
+param([int]$Seconds=5,[switch]$ColdTray,[switch]$WaitForUnload,[switch]$BuildOnly)
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
 Set-Location "$PSScriptRoot/.."
@@ -7,7 +7,7 @@ $dir="$PWD\.local\fixture"
 if(!(Test-Path "$dir\VoxCore.exe")){throw 'Build fixture first'}
 Copy-Item .local/en-ru-uk.tzf,.local/silero_vad.onnx "$dir\.local" -Force
 Copy-Item .local/short.wav "$dir\fixture.wav" -Force
-'<Preferences><Key>Ctrl+Shift+F23</Key><UnloadMinutes>1</UnloadMinutes><History>false</History></Preferences>' | Set-Content "$dir/settings.xml"
+'<Preferences><InterfaceLanguage>ru</InterfaceLanguage><Key>Ctrl+Shift+F23</Key><UnloadMinutes>1</UnloadMinutes><History>false</History></Preferences>' | Set-Content "$dir/settings.xml"
 # Compile the same shell with isolated profile and IPC names, including on the baseline revision.
 $code=(Get-Content ui/App.cs -Raw).Replace('profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),qa?"Vox-QA":"Vox");','profile=AppDomain.CurrentDomain.BaseDirectory;').Replace('qa?"VoxQA":"VoxDesktop"','"VoxMeasure"')
 if(!$code.Contains('profile=AppDomain.CurrentDomain.BaseDirectory;') -or !$code.Contains('"VoxMeasure"')){throw 'Profile isolation failed'}
@@ -16,6 +16,7 @@ $framework="$env:windir\Microsoft.NET\Framework64\v4.0.30319"
 $refs=@('PresentationCore','PresentationFramework','WindowsBase') | ForEach-Object {"/reference:$framework\WPF\$_.dll"}
 $src=(Get-ChildItem ui/*.cs -Exclude App.cs).FullName
 & "$framework\csc.exe" /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 "/out:$dir\Measure.exe" /win32icon:assets/vox.ico /resource:ui/Shell.xaml,Shell.xaml /resource:assets/vox.ico,vox.ico /resource:assets/tray.ico,tray.ico /resource:assets/intro.zip,intro.zip /reference:System.Xaml.dll,System.Drawing.dll,System.Windows.Forms.dll,System.IO.Compression.dll,System.Net.Http.dll @refs @src "$dir\App.cs"
+if($BuildOnly){return}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 function Measure-VoxState($State){
     $ps=@($p,$core)

@@ -14,7 +14,7 @@ using System.Diagnostics;
 class DesktopChecks {
     [STAThread]
     public static void Main(){
-        new Application();
+        new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         Vox.Check();
     }
 }
@@ -48,6 +48,35 @@ partial class Vox {
         Directory.CreateDirectory(".local");
         File.WriteAllText("settings.xml","<Preferences><Key>F9</Key></Preferences>");
         var old=Preferences.Read();
+        Require(!Ui.Known(old.InterfaceLanguage) && Ui.Language=="en","legacy profile needs choice");
+        Ui.Set("unknown");
+        Require(Ui.Language=="en" && !Ui.Known("unknown"),"unsupported language fallback");
+        var setup=new Vox{prefs=old.Clone()};
+        setup.prefs.Language="uk";
+        setup.prefs.Terms="Keep Me";
+        foreach(string language in new[]{"en","ru"}){
+            setup.prefs.InterfaceLanguage=null;
+            Application.Current.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{
+                var body=(StackPanel)setup.picker.Content;
+                var buttons=body.Children.OfType<Grid>().Single().Children.OfType<Button>().ToArray();
+                Require(buttons[0].IsDefault && buttons[0].Content.ToString()=="English" &&
+                    buttons[1].Content.ToString()=="Русский","bilingual picker");
+                var shot=new RenderTargetBitmap((int)body.ActualWidth+64,(int)body.ActualHeight+56,96,96,PixelFormats.Pbgra32);
+                shot.Render(body);
+                var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(shot));
+                using(var output=File.Create(Path.Combine(root,".local","language-picker.png")))png.Save(output);
+                buttons[language=="en"?0:1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }));
+            Require(setup.EnsureLanguage(),"choice");
+            setup.prefs=Preferences.Read();
+            Require(setup.prefs.InterfaceLanguage==language && setup.prefs.Language=="uk" &&
+                setup.prefs.Terms=="Keep Me" && setup.prefs.Key=="F9" && setup.EnsureLanguage(),"restart without prompt");
+        }
+        using(var locked=File.Open("settings.xml",FileMode.Open,FileAccess.Read,FileShare.Read)){
+            Require(!setup.SaveLanguage("en") && Ui.Language=="ru" && setup.prefs.InterfaceLanguage=="ru","write failure");
+        }
+        File.Delete("settings.xml.tmp");
+        Console.WriteLine("OK: language picker, migration, persistence, independent speech settings, write failure");
         Require(!old.Diagnostics && !new Preferences().Diagnostics,"diagnostic default");
         old.Diagnostics=true;old.Save();
         Require(Preferences.Read().Diagnostics,"diagnostic persistence");
@@ -132,13 +161,17 @@ partial class Vox {
         viewer.db=new Store();viewer.engine=new Engine(viewer.win.Dispatcher,viewer.OnMessage);
         viewer.db.Add(viewer.prefs,3650,"Контрольное сообщение для проверки размеров интерфейса.");
         var surface=(Grid)viewer.win.Content;
+        foreach(string language in new[]{"en","ru"}){
+        Ui.Set(language);
+        viewer.devices=Input.Devices();
         foreach(double scale in new[]{1,1.25,1.5}){
             var size=new Size(764,Math.Min(777,1000/scale));
             for(viewer.page=0;viewer.page<5;viewer.page++){
                 viewer.prefs.Key=scale==1.25?"Alt+B":"Ctrl+Alt+Space";
                 viewer.Render();
                 surface.Measure(size);surface.Arrange(new Rect(size));surface.UpdateLayout();
-                if(viewer.page==3){
+                Require(viewer.heading.Text==Titles[viewer.page],"localized page");
+                if(viewer.page==3 && language=="ru"){
                     var options=viewer.content.Children.OfType<Border>().Select(b=>b.Child).OfType<StackPanel>()
                         .SelectMany(s=>s.Children.OfType<CheckBox>());
                     Require(options.Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="Шумоподавление").IsChecked==true,"noise setting");
@@ -159,16 +192,18 @@ partial class Vox {
                 Require(viewer.nav.Children.Count==5 && viewer.content.ActualWidth>400,"layout");
                 var logo=viewer.Get<Image>("Logo");
                 Require(logo.Source!=null && logo.ActualWidth>=64 && logo.ActualHeight>=64,"sidebar logo");
-                if(viewer.page==2)Require(viewer.heading.Text=="Яз. пакеты" &&
-                    System.Windows.Automation.AutomationProperties.GetName(viewer.nav.Children[2])=="Яз. пакеты","package title");
+                if(viewer.page==2)Require(viewer.heading.Text==(language=="ru"?"Яз. пакеты":"Languages") &&
+                    System.Windows.Automation.AutomationProperties.GetName(viewer.nav.Children[2])==viewer.heading.Text &&
+                    Pack.All[0].Name.StartsWith(language=="ru"?"Русский":"Russian"),"package title");
                 var bmp=new RenderTargetBitmap((int)(size.Width*scale),(int)(size.Height*scale),96*scale,96*scale,PixelFormats.Pbgra32);
                 bmp.Render(surface);
                 var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));
-                using(var output=File.Create(Path.Combine(stage,"screen-"+viewer.page+"-"+(int)(100*scale)+".png")))png.Save(output);
+                using(var output=File.Create(Path.Combine(stage,(language=="ru"?"screen-":"en-screen-")+viewer.page+"-"+(int)(100*scale)+".png")))png.Save(output);
             }
         }
+        }
         smallIcon.Dispose();viewer.db.Dispose();viewer.engine.Dispose();
-        Console.WriteLine("OK: WPF render 5 views x 100/125/150%");
+        Console.WriteLine("OK: WPF render EN/RU x 5 views x 100/125/150%");
         foreach(var m in Pack.All)File.Delete(".local/"+m.FileName);
         File.Delete(".local/"+Pack.Vad);
         Directory.Delete(".local");

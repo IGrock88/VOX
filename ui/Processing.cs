@@ -27,30 +27,30 @@ partial class Vox {
     }
 
     void Processing(){
-        var terms=RuleEditor(prefs.Terms,"Словарь");
-        var replacements=RuleEditor(prefs.Replacements,"Автозамены");
-        var dictionary=Option("Подсказывать термины TinyASR",prefs.UseDictionary);
-        var fillers=Option("Убирать звуки пауз · эм, э-э, ммм",prefs.Fillers);
-        var repeats=Option("Убирать повторы слов и фраз до 5 слов",prefs.Repetitions);
-        var commands=Option("Голосовые команды",prefs.Commands);
-        var substitutions=Option("Автозамены",prefs.Substitutions);
+        var terms=RuleEditor(prefs.Terms,Ui.T("Dictionary","Словарь"));
+        var replacements=RuleEditor(prefs.Replacements,Ui.T("Replacements","Автозамены"));
+        var dictionary=Option(Ui.T("Suggest terms to TinyASR","Подсказывать термины TinyASR"),prefs.UseDictionary);
+        var fillers=Option(Ui.T("Remove hesitation sounds","Убирать звуки пауз · эм, э-э, ммм"),prefs.Fillers);
+        var repeats=Option(Ui.T("Remove repeated words and phrases of up to 5 words","Убирать повторы слов и фраз до 5 слов"),prefs.Repetitions);
+        var commands=Option(Ui.T("Voice commands","Голосовые команды"),prefs.Commands);
+        var substitutions=Option(Ui.T("Replacements","Автозамены"),prefs.Substitutions);
         var rules=Card(fillers,repeats,Rule(),commands,
-            Text("«Новая строка», «новый абзац», «открыть скобку», «закрыть скобку». Переносы строк работают через буфер обмена.",12,Dim),
-            Rule(),substitutions,Text("Одна замена в строке. Например, опен спек = OpenSpec",12,Dim),replacements);
+            Text(Ui.T("Russian commands include “новая строка”, “новый абзац”, “открыть скобку” and “закрыть скобку”. Line breaks require clipboard paste.","«Новая строка», «новый абзац», «открыть скобку», «закрыть скобку». Переносы строк работают через буфер обмена."),12,Dim),
+            Rule(),substitutions,Text(Ui.T("One replacement per line. For example, open spec = OpenSpec","Одна замена в строке. Например, опен спек = OpenSpec"),12,Dim),replacements);
         Action<bool> update=on=>{
             rules.IsEnabled=on;
             rules.Opacity=on?1:0.55;
             replacements.IsEnabled=on && substitutions.IsChecked==true;
         };
-        var mode=Choose(new[]{"Дословно","По правилам"}.ToList(),prefs.UseRules?1:0,i=>update(i==1));
+        var mode=Choose(new[]{Ui.T("Verbatim","Дословно"),Ui.T("Apply rules","По правилам")}.ToList(),prefs.UseRules?1:0,i=>update(i==1));
         substitutions.Checked+=delegate{update(mode.SelectedIndex==1);};
         substitutions.Unchecked+=delegate{update(mode.SelectedIndex==1);};
         update(prefs.UseRules);
-        var save=Btn("Сохранить",()=>{
+        var save=Btn(Ui.T("Save","Сохранить"),()=>{
             var words=NormalizeRules(terms.Text,true);
             var pairs=NormalizeRules(replacements.Text,false);
             if(words==null || pairs==null){
-                Say(words==null?"Словарь: термины или имя.exe = термины. До 100 строк.":"Замены: фраза = замена. До 100 строк.");
+                Say(words==null?Ui.T("Enter terms or app.exe = terms. Up to 100 lines.","Словарь: термины или имя.exe = термины. До 100 строк."):Ui.T("Enter phrase = replacement. Up to 100 lines.","Замены: фраза = замена. До 100 строк."));
                 return;
             }
             var next=prefs.Clone();
@@ -64,11 +64,11 @@ partial class Vox {
             next.Replacements=pairs;
             Apply(next);
         },true);
-        content.Children.Add(Row("Настройки диктовки",save,"Изменения применятся после сохранения."));
-        Label("Словарь");
-        content.Children.Add(Card(dictionary,Text("Общие термины укажите отдельной строкой. Для приложения укажите имя файла. Например, chrome.exe = GitHub OpenSpec",12,Dim),terms));
-        Label("После распознавания");
-        content.Children.Add(Card(Row("Режим",mode,"Оригинал остаётся в истории, если она включена.")));
+        content.Children.Add(Row(Ui.T("Dictation settings","Настройки диктовки"),save,Ui.T("Save to apply your changes.","Изменения применятся после сохранения.")));
+        Label(Ui.T("Dictionary","Словарь"));
+        content.Children.Add(Card(dictionary,Text(Ui.T("Enter general terms on separate lines. For app-specific terms, add the executable name. For example, chrome.exe = GitHub OpenSpec","Общие термины укажите отдельной строкой. Для приложения укажите имя файла. Например, chrome.exe = GitHub OpenSpec"),12,Dim),terms));
+        Label(Ui.T("After transcription","После распознавания"));
+        content.Children.Add(Card(Row(Ui.T("Mode","Режим"),mode,Ui.T("History keeps the original if enabled.","Оригинал остаётся в истории, если она включена."))));
         content.Children.Add(rules);
     }
 }
