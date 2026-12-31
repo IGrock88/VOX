@@ -1,67 +1,91 @@
 # Vox
 
-Локальная диктовка для Windows x64. [Требования](PRD.md) · [План](roudemap.md) · [Этап 1](stage1.md) · [Этап 2](stage2.md)
+**Offline voice dictation for Windows x64** · English and Russian interface · 10 recognition languages
 
-## Приложение для Windows
+**English** · [Русский](README.ru.md) · [Releases](https://github.com/IGrock88/VOX/releases)
 
-[Инструкция](START.md) · [Этап 3](stage3.md) · [Обработка и проверка этапа 4](stage4.md) · [План](roudemap.md)
+Put the cursor in a browser, editor or chat, press **Ctrl + Alt + Space**, speak, then press the shortcut again. Vox transcribes the recording on your PC and inserts the complete text into the focused field. You can also hold a shortcut to talk and release it to finish.
 
-После сборки откройте **dist/Vox.exe** или **Vox.cmd**. В разделе «Яз. пакеты» установите нужный пакет, затем в «Настройках» выберите устройство и режим горячей клавиши. Папка dist предназначена для локальной установки и исключена из Git.
+## Download
+
+| Windows x64 | What's included |
+| --- | --- |
+| [Vox · compact ZIP](https://github.com/IGrock88/VOX/releases/latest/download/Vox-Windows-x64.zip) | App only. Download the packs you need in **Languages**. |
+| [Vox · offline ZIP](https://github.com/IGrock88/VOX/releases/latest/download/Vox-Windows-x64-offline.zip) | App, all four language packs and voice activity detection. Install packs from the included **Packages** folder without internet access. |
+
+Use the Windows ZIPs under **Assets**. GitHub's **Source code** downloads are for developers.
+
+**Requirements** — 64-bit Windows with microphone access for desktop apps, .NET Framework 4.8, Microsoft Visual C++ Runtime x64 and Windows SQLite (`winsqlite3.dll`). Tested on Windows 11.
+
+## First dictation
+
+1. Extract the entire ZIP into a folder. Keep **Vox.exe** and **VoxCore.exe** together. Start **Vox.exe**. Click the splash screen to skip it.
+2. Choose **English** (default) or **Русский**. You can change this in **Settings → Interface language** without restarting or changing speech recognition.
+3. Open **Languages**, install a pack and choose the language you speak. Choose **Install** in the offline build or **Download** in the compact build. The app shows progress, supports cancellation and verifies files before activating them.
+4. In **Settings**, select a microphone or leave **System default**. Try **Test**, speak, then press **Stop**. The transcript appears only in the test field.
+5. Focus a text field. Use the shortcut to dictate. The floating indicator shows the recording time, input level and transcription state. Press **Esc** to cancel.
+
+## Language packs
+
+| Pack | Recognition languages |
+| --- | --- |
+| EN-RU-UK | English, Russian, Ukrainian |
+| FR-DE | French, German |
+| KK-KY | Kazakh, Kyrgyz |
+| EN-ES-IT-PT | English, Spanish, Italian, Portuguese |
+
+Switch languages within an installed pack without downloading it again. You can select, remove or reinstall packs in **Languages**. Both builds use the same local recognition engine. The compact build retrieves files from [TinyASR's pinned model directory](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models).
+
+## Recording and shortcuts
+
+- **Toggle** (default) — press once to start and again to stop. Releasing the keys keeps recording. Optional **Stop on silence** ends a recording after 1, 1.5, 2, 3 or 5 seconds of silence following speech.
+- **Hold** — press and hold to talk. Releasing **any** key in the shortcut stops recording immediately. Silence detection does not end Hold or Test sessions.
+- **Keyboard shortcut** — choose a single key or combine Ctrl, Alt, Shift or Win with a letter, digit, Space or F1–F24 except F12. The shortcut is global. If another app intercepts it or loses focus, try a different combination. Each recording is limited to 10 minutes.
+- **Microphone** — follow the Windows default, select a specific device or refresh the list. Selecting a device starts a 10-second level check. Repeat it with **Check level**. Noise reduction attenuates low-frequency rumble and is on by default.
+
+## Insertion and recovery
+
+Vox sends text to the **active window when transcription finishes**. Keep the cursor in the intended field. Vox does not check field types or press Enter to submit. Avoid dictating passwords or secrets.
+
+**Clipboard (auto)** selects a paste command for the focused control. Vox pastes for you and normally restores the previous clipboard, including supported file lists, after about 650 ms unless you copied something else. Some clipboard formats may cause a fallback to simulated typing. You can choose **Keep dictated text** or **Simulate typing** instead. Simulated typing replaces line breaks with spaces. Clipboard managers can retain temporary text.
+
+If an app did not accept the text, use **Copy text** from the tray or **Copy** in **History**. The tray keeps the latest result until the next dictation or exit. You can turn off the two-second notification in Settings.
+
+## Processing
+
+Vox starts in **Verbatim** mode. Open **Processing** and press **Save** after changing settings.
+
+- **Dictionary** gives TinyASR hints, even in Verbatim mode. Put general terms on a line, or target the app active at the start of recording with `chrome.exe = GitHub OpenSpec`. Hints do not guarantee spelling.
+- **Apply rules** enables individually selectable cleanup options. Remove Russian hesitation sounds and adjacent repeated words or phrases of up to five words. Common intentional repetitions such as “fifty-fifty” are protected by a limited exception list.
+- **Replacements** use one pair per line, such as `open spec = OpenSpec`. Dictionary and replacement lists each support 100 lines.
+- **Russian voice commands** include “новая строка” (new line), “новый абзац” (new paragraph), “открыть скобку” and “закрыть скобку” (parentheses). Use clipboard insertion for line breaks.
+
+## History, privacy and background use
+
+- **History** lists recent dictations first, with date, duration and language. Search, copy, delete individual entries or clear the list. When rules change a dictation, you can copy both the result and the original transcript.
+- Audio stays in memory. Speech recognition runs locally without an account or cloud service. Settings, installed models and plain SQLite text history live under `%LOCALAPPDATA%\Vox`. History defaults to 30 days. Choose 1, 7, 30 or 90 days, forever, or disable new entries. Turning history off does not erase older entries.
+- Closing the window leaves Vox in the tray. Reopen it, copy the last text or use **Quit Vox**. Optional **Start Vox when I sign in to Windows** starts in the tray with the microphone off.
+- **Performance** keeps TinyASR loaded by default. To save memory, unload it after 1, 2, 5, 15 or 30 idle minutes. Speak immediately after pressing the shortcut. Reloading runs alongside recording, so a short first phrase may take longer to appear.
+- **Diagnostics** is off by default. Enable it to log shortcut release, recording events and timings without audio or transcript content. **Open log** shows `diagnostics.log` in the profile folder. One previous file is kept, up to 512 KiB each.
+
+To update, quit Vox from the tray and extract the new release into a fresh folder. The local profile is separate from the app.
+
+## Build from source
+
+The [source repository](https://github.com/IGrock88/VOX) uses Blood for session logic and text processing, C/C++ for Windows integration, WPF for the interface and Rust for [TinyASR](https://github.com/dkaraush/tinyasr). Use PowerShell 7, Git, Blood 0.0.25, Rust/Cargo 1.101.0 (MSVC x64), LLVM/Clang and LLD 23.1.7, MSVC Build Tools, Windows SDK and .NET Framework 4.8. Close Vox before building.
 
 ~~~powershell
 pwsh -NoProfile -File scripts/app.ps1
 ~~~
 
-Эта команда собирает Blood и WPF. Нужны csc.exe из .NET Framework 4.8 x64 и инструменты, перечисленные ниже. Для обычного запуска компиляторы не нужны. Модели и настройки приложения лежат в %LOCALAPPDATA%\Vox. Адрес пакетов и контрольные суммы зафиксированы в ui/Models.cs. Проверки используют отдельный профиль Vox-QA.
+Run `dist\Vox.exe`. For the console prototype, run `scripts/models.ps1` and then `.\vox.exe --mic` or `.\vox.exe sample.wav` from the repository root. Use mono 16-bit PCM WAV at 16 kHz. The desktop app manages its own packs.
 
-Для автономного выпуска поместите четыре архива .tzf.gz и silero_vad.onnx.gz из зафиксированной ревизии в .local. Запустите scripts/check-app.ps1, затем scripts/release.ps1. В dist появятся обычный ZIP и автономный ZIP с пакетами. scripts/fixture.ps1 создаёт изолированную сборку для тестирования на WAV. Её нельзя использовать в качестве выпуска.
+### Developer checks
 
-## Консольный режим второго этапа
+`scripts/build.ps1` builds the core, runs Blood tests, checks and lint, and links the pinned TinyASR C API. `scripts/app.ps1` adds the WPF shell. The console tool also accepts multiple WAV files, outputs text to stdout and sends timings to stderr. Use Enter to start and stop in `--mic`, Esc to cancel or exit. The legacy `--global` mode reads `vox.hotkey` from the working directory.
 
-После сборки и загрузки моделей откройте **Vox.cmd**. Окно консоли можно свернуть. Микрофон выключен до первого нажатия.
+For local smoke tests, run `scripts/models.ps1`, `scripts/fixtures.ps1` (requires Microsoft Irina Desktop) and `scripts/smoke.ps1`. To create both release archives, put the four `.tzf.gz` files and `silero_vad.onnx.gz` from the pinned revision in `.local`, run `scripts/check-app.ps1`, then `scripts/release.ps1`. Keep the WAV test build from `scripts/fixture.ps1` separate from production.
 
-1. Установите курсор в поле и нажмите **Ctrl+Alt+Space**. Запись ограничена 10 минутами.
-2. Говорите, пока видна капсула «Запись». Нажмите сочетание ещё раз и отпустите клавиши. **Esc** отменяет запись или обработку.
-3. Vox сам отправит в текущее окно Ctrl+V и восстановит буфер обмена. Метод можно сменить в «Настройки → Вывод». Если приложение не приняло ввод, откройте меню значка Vox в трее и выберите **Скопировать текст**. Это заменит содержимое буфера обмена.
-4. В меню трея выберите **Выйти из Vox**, чтобы освободить клавиши. Следующая запись и выход очищают предыдущий результат.
+[Requirements](https://github.com/IGrock88/VOX/blob/master/PRD.md) · [Roadmap](https://github.com/IGrock88/VOX/blob/master/roudemap.md) · [Specifications](https://github.com/IGrock88/VOX/tree/master/openspec/specs)
 
-Для изменения клавиши отредактируйте [vox.hotkey](vox.hotkey) и перезапустите Vox. Одна строка, например `F8`, `Ctrl+Shift+V` или `Alt+Space`. Используйте точный регистр. Поддерживаются Ctrl, Alt, Shift, Win и одна клавиша A–Z, 0–9, Space или F1–F24, кроме F12. Одиночные буквы перехватываются во всей системе. При конфликте Vox пробует последнюю рабочую комбинацию из .local/last.hotkey и сообщает результат в консоли.
-
-## Консольная проверка
-
-Для режима --mic клавиша Enter начинает и завершает запись, Esc отменяет её либо выходит из ожидания. Результат виден в консоли.
-
-Из корня проекта в PowerShell можно распознать несколько файлов подряд. Поддерживается WAV PCM 16 бит, 16 кГц, моно. Загружается весь файл. Язык прототипа — русский.
-
-~~~powershell
-.\vox.exe --mic
-.\vox.exe .local/short.wav .local/long.wav .local/terms.wav .local/silence.wav
-~~~
-
-Текст идёт в stdout, диагностика и время в миллисекундах — в stderr. Коды возврата — 0 при успехе или тишине, 1 при ошибке входа, 2 при ошибке загрузки модели, 3 при сбое распознавания, 4 при ошибке запуска глобального режима.
-
-## Сборка из исходников
-
-Проверено с PowerShell 7.7.0, Git, Blood 0.0.25, Rust/Cargo 1.101.0 x86_64-pc-windows-msvc, LLVM Clang и LLD 23.1.7, MSVC Build Tools и Windows SDK. Для обычной установки Rust добавьте cargo и rustc в PATH. В этой рабочей папке также поддержана локальная установка Rust под .local.
-
-~~~powershell
-pwsh -NoProfile -File scripts/build.ps1
-pwsh -NoProfile -File scripts/models.ps1
-~~~
-
-Первая команда получает [TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) на фиксированной ревизии и собирает статическую библиотеку командой `cargo build --manifest-path .local/tinyasr/Cargo.toml --offline --release --features c-api`. Затем выполняет blood test, check, lint и build. Вторая скачивает en-ru-uk и Silero VAD из models той же ревизии, сверяет SHA-256 архивов и распаковывает их в .local. При первом получении файлов нужен интернет.
-
-Для запуска достаточно vox.exe, Vox.cmd, .local/en-ru-uk.tzf и .local/silero_vad.onnx с установленным Microsoft Visual C++ Runtime x64. Не переносите персональные WAV или папку .local в Git.
-
-## Проверки без записи с микрофона
-
-~~~powershell
-pwsh -NoProfile -File scripts/fixtures.ps1
-pwsh -NoProfile -File scripts/smoke.ps1
-~~~
-
-Первый скрипт локально генерирует синтетические примеры через Microsoft Irina Desktop. Второй проверяет тишину, отсутствие и повреждение модели, восстановление после ошибки и десять повторов. Для ручной проверки начните и завершите диктовку, отмените следующую через Esc, затем снова продиктуйте фразу.
-
-## Границы модулей
-
-Blood управляет сеансом, разбирает WAV и JSON, собирает текст и освобождает объекты TinyASR через defer. native/windows.c адаптирует WinMM, консоль и PCM к C API. Буфер записи принадлежит Blood до возврата из синхронного вызова. Модуль native/desktop.cpp на C++17 обслуживает поток Windows, оверлей, трей, WinMM и SendInput. Для его сборки требуются clang-cl и llvm-lib. Сборка должна выполняться с закрытым Vox. Модель живёт до завершения процесса, объект декодирования создаётся заново на каждую фразу.
+TinyASR and its model collection use Apache 2.0. [Silero VAD](https://github.com/snakers4/silero-vad) uses MIT. Both Windows archives include third-party notices.
