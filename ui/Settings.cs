@@ -131,7 +131,7 @@ partial class Vox {
         var hint=prefs.Key.StartsWith("Alt+",StringComparison.Ordinal) && prefs.Key.LastIndexOf('+')==3
             ?"Если поле теряет фокус из-за Alt, попробуйте Ctrl+Alt+Space.":null;
         content.Children.Add(Card(Row("Горячая клавиша",record,hint),Rule(),Row("Режим записи",mode,
-            prefs.Hold?"Отпустите основную клавишу для остановки":"Нажмите ещё раз для остановки")));
+            prefs.Hold?"Для остановки отпустите любую клавишу сочетания":"Нажмите ещё раз для остановки")));
         var pauses=new[]{0,1000,1500,2000,3000,5000};
         var pause=Choose(new[]{"Выключена","1 секунда","1,5 секунды","2 секунды","3 секунды","5 секунд"}.ToList(),
             Math.Max(0,Array.IndexOf(pauses,prefs.PauseMs)),i=>{
@@ -140,6 +140,34 @@ partial class Vox {
         pause.IsEnabled=mode.IsEnabled && !prefs.Hold;
         content.Children.Add(Card(Row("Остановка по тишине",pause,prefs.Hold?
             "Доступна в режиме «По нажатию».":"После начала речи запись завершится при паузе. Лимит — 10 минут.")));
+        Label("Производительность");
+        var minutes=new[]{0,1,2,5,15,30};
+        var unload=Choose(new[]{"Никогда","Через 1 минуту","Через 2 минуты","Через 5 минут","Через 15 минут","Через 30 минут"}.ToList(),
+            Math.Max(0,Array.IndexOf(minutes,prefs.UnloadMinutes)),i=>{
+                var next=prefs.Clone();next.UnloadMinutes=minutes[i];Apply(next);
+            });
+        unload.IsEnabled=mode.IsEnabled;
+        content.Children.Add(Card(Row("Выгружать TinyASR при простое",unload,
+            "Освобождает память. После паузы запись начнётся сразу, а первый результат может появиться чуть позже.")));
+        Label("Диагностика");
+        var logging=Option("Вести журнал диктовки",prefs.Diagnostics);
+        logging.IsEnabled=!switching;
+        RoutedEventHandler changeLog=delegate{
+            prefs.Diagnostics=logging.IsChecked==true;
+            prefs.Save();
+            engine.EnableDiagnostics(prefs.Diagnostics);
+            Say(prefs.Diagnostics?"Журнал включён":"Журнал выключен");
+        };
+        logging.Checked+=changeLog;
+        logging.Unchecked+=changeLog;
+        var openLog=Btn("Открыть журнал",()=>{
+            var path=System.IO.Path.GetFullPath(Engine.LogName);
+            if(!System.IO.File.Exists(path)){Say("Журнал ещё пуст. Включите его и начните диктовку.");return;}
+            try{Process.Start(System.IO.Path.Combine(Environment.SystemDirectory,"notepad.exe"),"\""+path+"\"");}
+            catch(System.ComponentModel.Win32Exception){Say("Журнал доступен в папке %LOCALAPPDATA%\\Vox.");}
+        });
+        content.Children.Add(Card(logging,Row("События и время",openLog,
+            "Отпускание клавиши, запись и распознавание. Без аудио и текста диктовок.")));
         Label("Вывод");
         var method=Choose(new[]{"Буфер обмена (авто)","Эмуляция клавиатуры"}.ToList(),prefs.KeyboardInput?1:0,i=>{
             var next=prefs.Clone();next.KeyboardInput=i==1;Apply(next);
@@ -177,7 +205,7 @@ partial class Vox {
             level.Value=Math.Max(0,Math.Min(100,100+40*Math.Log10(Math.Max(1,peak)/32768.0)));
     }
     async void StartMeter(){
-        if(meter!=null || engine.Busy || page!=3 || !win.IsVisible)return;
+        if(meter!=null || engine.Busy || page!=3 || win==null || !win.IsVisible)return;
         var info=Pack.ProcessInfo("--meter",".");
         info.RedirectStandardInput=true;
         info.EnvironmentVariables["VOX_INPUT_ID"]=prefs.Device;

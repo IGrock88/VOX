@@ -2,7 +2,13 @@ namespace vox
 
 priv extern service Desktop {
     fn start(requested: u32, fallback: u32) -> i32 = "vox_start"
-    fn wait(mut pcm: [u8]) -> i32 = "vox_wait"
+    fn wait(timeout: u32) -> i32 = "vox_wait"
+    fn active() -> u64 = "vox_active"
+    fn minutes() -> u32 = "vox_minutes"
+    fn trace(id: u64, step: u32) = "vox_trace"
+    fn failed(id: u64) = "vox_failed"
+    fn bytes() -> u64 = "vox_bytes"
+    fn copy(mut pcm: [u8]) -> i32 = "vox_copy"
     fn rules(mut dst: [u8]) -> i32 = "vox_rules"
     fn deliver(text: [u8], status: i32) = "vox_deliver"
     fn shutdown() = "vox_shutdown"
@@ -70,12 +76,34 @@ test "package and language must match" {
     assert !supports("../unknown", "ru")
 }
 
-priv fn desktop(model: u64, configured: str) -> u8 needs { Desktop, Native, std.sys.Fs, std.sys.Stdio } {
+// INFINITE disables the deadline while busy, unloaded or configured to stay warm.
+priv fn idle_delay(minutes: u32, elapsed: u64, busy: bool, loaded: bool) -> u32 {
+    if busy || !loaded { return 4294967295 }
+    if minutes != 1 && minutes != 2 && minutes != 5 && minutes != 15 && minutes != 30 { return 4294967295 }
+    let limit = minutes.to_u64() * 60000
+    if elapsed >= limit { return 0 }
+    (limit - elapsed).to_u32()
+}
+
+test "idle deadlines and busy protection" {
+    for m in [1u32, 2, 5, 15, 30] {
+        let end = m.to_u64() * 60000
+        assert idle_delay(m, end - 1, false, true) == 1
+        assert idle_delay(m, end, false, true) == 0
+        assert idle_delay(m, end, true, true) == 4294967295
+        assert idle_delay(m, end, false, false) == 4294967295
+    }
+    assert idle_delay(0, 9999999, false, true) == 4294967295
+    assert idle_delay(3, 9999999, false, true) == 4294967295
+}
+
+priv fn desktop(initial: u64, configured: str) -> u8 needs { Desktop, Native, std.sys.Fs, std.sys.Stdio } {
     let hosted = !configured.is_empty()
     let requested = if hosted { configured.clone() } else { (std.sys.Fs.read_text("vox.hotkey") ?? "").trim() }
     let previous = (std.sys.Fs.read_text(".local/last.hotkey") ?? "Ctrl+Alt+Space").trim()
     let registered = Desktop.start(hotkey(requested), if hosted { 0 } else { hotkey(previous) })
     if registered <= 0 {
+        Native.release(initial)
         std.sys.Stdio.eprintln("Не удалось запустить Vox. Проверьте сочетание в vox.hotkey и другие экземпляры.")
         return 4
     }
@@ -89,13 +117,45 @@ priv fn desktop(model: u64, configured: str) -> u8 needs { Desktop, Native, std.
         std.sys.Stdio.eprintln("Сочетание недоступно. Используется $previous")
     }
     std.sys.Stdio.eprintln("Esc — отмена. Скопировать результат или выйти можно через значок Vox в трее.")
-    let audio = Vec.filled<u8>(Native.audio_bytes(), 0)
+    let model = initial
+    let minutes = Desktop.minutes()
+    let since = Native.now()
     let settings = Vec.filled<u8>(32768, 0)
     let length = Desktop.rules(mut settings)
     let rules = std.text.from_utf8_slice(settings[0..length.to_u64()]) ?? ""
     loop {
-        let n = Desktop.wait(mut audio)
+        let delay = idle_delay(minutes, Native.now() - since, Desktop.active() != 0, model != 0)
+        let event = Desktop.wait(delay)
+        if event < 0 { break }
+        let id = Desktop.active()
+        if id == 0 {
+            if event == 0 && model != 0 {
+                Native.release(model)
+                model = 0
+                Desktop.trace(0, 0)
+            }
+            since = Native.now()
+            continue
+        }
+        if model == 0 {
+            Desktop.trace(id, 1)
+            model = Native.load()
+            if model == 0 {
+                Desktop.failed(id)
+                continue
+            }
+            Desktop.trace(id, 2)
+            if Desktop.active() != id {
+                Native.release(model)
+                model = 0
+                continue
+            }
+        }
+        if event != 2 { continue }
+        let audio = Vec.filled<u8>(Desktop.bytes(), 0)
+        let n = Desktop.copy(mut audio)
         if n < 0 { break }
+        Desktop.trace(id, 3)
         if decode(model, audio[0..n.to_u64()]) is .Some(text) {
             let clean = text.replace("\r", " ").replace("\n", " ").replace("\t", " ").trim()
             let result = processed(clean, rules)
@@ -108,5 +168,6 @@ priv fn desktop(model: u64, configured: str) -> u8 needs { Desktop, Native, std.
             Desktop.deliver("", 1)
         }
     }
+    if model != 0 { Native.release(model) }
     0
 }

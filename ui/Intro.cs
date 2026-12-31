@@ -40,7 +40,8 @@ partial class Vox {
         cover.Closed+=delegate{
             CompositionTarget.Rendering-=render;
             frames.Dispose();
-            if(!quitting)win.Show();
+            picture.Source=null;
+            if(!quitting && win!=null)win.Show();
         };
         cover.MouseDown+=delegate{cover.Close();};
         cover.KeyDown+=delegate{cover.Close();};

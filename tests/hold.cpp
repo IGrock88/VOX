@@ -9,6 +9,7 @@ int main(){
     app.panel.hwnd=CreateWindowW(L"STATIC",L"Vox QA",WS_POPUP,0,0,0,0,nullptr,nullptr,nullptr,nullptr);
     app.audio=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     app.requested=0x320;
+    keys[VK_CONTROL]=keys[VK_MENU]=true;
     for(int hz:{0,50,1000}){
         std::vector<short> source(16000),filtered(source.size());
         for(int i=0;i<16000;i++)source[i]=(short)(10000*sin(6.2831853*hz*i/16000));
@@ -94,8 +95,8 @@ int main(){
     app.phase=Phase::recording;
     proc(app.panel.hwnd,WM_HOTKEY,Toggle,0);
     assert(app.phase==Phase::recording);
-    keys[VK_SPACE]=true;app.tick();
-    assert(app.phase==Phase::recording && checkedKey==VK_SPACE);
+    spaceChecks=0;keys[VK_SPACE]=true;app.tick();
+    assert(app.phase==Phase::recording && spaceChecks==1);
     keys[VK_SPACE]=false;app.tick();
     assert(app.phase==Phase::decoding && WaitForSingleObject(app.audio,0)==WAIT_OBJECT_0);
     app.tick();
@@ -127,7 +128,91 @@ int main(){
         assert(app.last.empty()==(scenario==0));
     }
     puts("OK: immediate delivery with modifiers down, cancel, window switch, recovery");
+    // A release between polls is invisible to GetAsyncKeyState.
+    vox_hold=1;
+    keys[VK_LMENU]=false;
+    auto keyEvent=[](USHORT key,USHORT flags){
+        rawKey.header.dwType=RIM_TYPEKEYBOARD;
+        rawKey.data.keyboard.VKey=key;
+        rawKey.data.keyboard.Flags=flags;
+        proc(app.panel.hwnd,WM_INPUT,RIM_INPUTSINK,1);
+    };
+    ResetEvent(app.audio);
+    int chord[]={VK_CONTROL,VK_MENU,VK_SPACE};
+    do {
+        keys[VK_CONTROL]=keys[VK_MENU]=keys[VK_SPACE]=true;
+        proc(app.panel.hwnd,WM_HOTKEY,Toggle,0);
+        assert(app.phase==Phase::recording && rawBound);
+        keyEvent(VK_SHIFT,RI_KEY_BREAK);
+        keyEvent(VK_SPACE,RI_KEY_MAKE);
+        proc(app.panel.hwnd,WM_HOTKEY,Toggle,0);
+        app.tick();
+        assert(app.phase==Phase::recording);
+        keyEvent(chord[0],RI_KEY_BREAK);
+        assert(app.phase==Phase::decoding && !rawBound);
+        assert(WaitForSingleObject(app.audio,0)==WAIT_OBJECT_0);
+        keyEvent(chord[1],RI_KEY_BREAK);
+        keyEvent(chord[2],RI_KEY_BREAK);
+        app.tick();
+        assert(WaitForSingleObject(app.audio,0)==WAIT_TIMEOUT);
+        app.receive({"",0,0});
+        proc(app.panel.hwnd,WM_HOTKEY,Toggle,0);
+        keys[chord[0]]=false;
+        app.tick();
+        assert(app.phase==Phase::decoding && WaitForSingleObject(app.audio,0)==WAIT_OBJECT_0);
+        app.receive({"",0,0});
+    } while(std::next_permutation(chord,chord+3));
+    keys[VK_CONTROL]=keys[VK_MENU]=keys[VK_SPACE]=true;
+    puts("OK: all six release orders, first raw break or poll stops exactly once");
+    proc(app.panel.hwnd,WM_HOTKEY,Toggle,0);
+    assert(rawBound);
+    proc(app.panel.hwnd,WM_HOTKEY,Cancel,0);
+    keyEvent(VK_SPACE,RI_KEY_BREAK);
+    assert(!rawBound && app.phase==Phase::idle);
+    proc(app.panel.hwnd,WM_HOTKEY,Toggle,0);
+    keys[VK_SPACE]=false;
+    app.tick();
+    assert(!rawBound && app.phase==Phase::decoding && WaitForSingleObject(app.audio,0)==WAIT_OBJECT_0);
+    app.receive({"",0,0});
+    app.toggle(true);
+    keyEvent(VK_SPACE,RI_KEY_BREAK);
+    assert(!rawBound && app.phase==Phase::recording);
+    app.cancel();
+    vox_hold=0;
+    do {
+        keys[VK_CONTROL]=keys[VK_MENU]=keys[VK_SPACE]=true;
+        proc(app.panel.hwnd,WM_HOTKEY,Toggle,0);
+        for(int key:chord){
+            keys[key]=false;
+            keyEvent(key,RI_KEY_BREAK);
+            app.tick();
+            assert(!rawBound && app.phase==Phase::recording);
+            assert(WaitForSingleObject(app.audio,0)==WAIT_TIMEOUT);
+        }
+        proc(app.panel.hwnd,WM_HOTKEY,Toggle,0);
+        assert(app.phase==Phase::decoding && WaitForSingleObject(app.audio,0)==WAIT_OBJECT_0);
+        app.receive({"",0,0});
+    } while(std::next_permutation(chord,chord+3));
+    puts("OK: toggle ignores all six release orders until second hotkey");
+    vox_hold=1;
+    keys[VK_CONTROL]=keys[VK_MENU]=false;
+    keys[VK_SPACE]=true;
+    app.requested=VK_SPACE;
+    proc(app.panel.hwnd,WM_HOTKEY,Toggle,0);
+    keyEvent(VK_CONTROL,RI_KEY_BREAK);app.tick();
+    assert(app.phase==Phase::recording);
+    app.cancel();
+    app.requested=0x320;
+    puts("OK: unrelated modifier ignored for single-key hold");
+    rawAvailable=false;
+    proc(app.panel.hwnd,WM_HOTKEY,Toggle,0);
+    keys[VK_SPACE]=false;
+    app.tick();app.tick();
+    assert(app.phase==Phase::decoding && WaitForSingleObject(app.audio,0)==WAIT_OBJECT_0);
+    app.receive({"",0,0});
+    assert(!rawBound);
+    puts("OK: missed release, repeat, cancellation, duplicate key-up, polling fallback");
     CloseHandle(app.audio);
     DestroyWindow(app.panel.hwnd);
-    puts("OK: hold, modifier-independent release, single completion, escape, test and toggle");
+    puts("OK: hold, first key release, single completion, escape, test and toggle");
 }

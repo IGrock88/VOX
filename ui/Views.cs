@@ -55,6 +55,7 @@ partial class Vox {
         Render();
     }
     void Render(){
+        if(win==null)return;
         nav.Children.Clear();content.Children.Clear();heading.Text=Titles[page];
         foreach(int i in new[]{0,1,2,4,3}){
             int target=i;
@@ -92,7 +93,7 @@ partial class Vox {
         }
         var title=Text(engine.Busy?"Идёт диктовка":prefs.Hold?"Удерживайте для диктовки":"Нажмите для диктовки",18,White,true);
         title.HorizontalAlignment=HorizontalAlignment.Center;title.Margin=new Thickness(0,12,0,0);
-        var hint=Text(prefs.Hold?"Отпустите основную клавишу для остановки. Esc отменит запись.":"Повторное нажатие завершит запись. Esc отменит её.",13,Dim);
+        var hint=Text(prefs.Hold?"Для остановки отпустите любую клавишу сочетания. Esc отменит запись.":"Повторное нажатие завершит запись. Esc отменит её.",13,Dim);
         hint.TextAlignment=TextAlignment.Center;hint.Margin=new Thickness(0,0,0,12);
         var hero=Card(title,keycaps,hint);
         hero.Background=new LinearGradientBrush(Color.FromRgb(19,36,29),Color.FromRgb(17,24,21),90);

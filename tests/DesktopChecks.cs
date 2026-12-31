@@ -48,6 +48,21 @@ partial class Vox {
         Directory.CreateDirectory(".local");
         File.WriteAllText("settings.xml","<Preferences><Key>F9</Key></Preferences>");
         var old=Preferences.Read();
+        Require(!old.Diagnostics && !new Preferences().Diagnostics,"diagnostic default");
+        old.Diagnostics=true;old.Save();
+        Require(Preferences.Read().Diagnostics,"diagnostic persistence");
+        old.Diagnostics=false;
+        string example="diag 2026-12-31 13:00:00.001 pid=1 session=9 key_up_raw ms=0";
+        Require(!Engine.SaveDiagnostic("manual 4200 private") && !Engine.SaveDiagnostic(example+"\\nprivate") &&
+            !File.Exists(Engine.LogName),"reject non-event data");
+        File.WriteAllText(Engine.LogName,new string('x',512*1024));
+        Require(Engine.SaveDiagnostic(example) && File.Exists(Engine.LogName+".1") &&
+            File.ReadAllText(Engine.LogName).Trim()==example.Substring(5),"diagnostic rotation");
+        Require(old.UnloadMinutes==0 && new Preferences().UnloadMinutes==0,"idle default");
+        foreach(int minutes in new[]{1,2,5,15,30,0}){
+            old.UnloadMinutes=minutes;old.Save();
+            Require(Preferences.Read().UnloadMinutes==minutes,"idle settings");
+        }
         Require(!old.KeyboardInput && !old.KeepDictation && old.Key=="F9","legacy output defaults");
         Require(old.ShowResultNotice && new Preferences().ShowResultNotice,"notice enabled by default");
         Require(old.Denoise && old.PauseMs==0 && !old.UseDictionary && old.RuleConfig()=="","legacy verbatim");
@@ -127,6 +142,11 @@ partial class Vox {
                     var options=viewer.content.Children.OfType<Border>().Select(b=>b.Child).OfType<StackPanel>()
                         .SelectMany(s=>s.Children.OfType<CheckBox>());
                     Require(options.Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="Шумоподавление").IsChecked==true,"noise setting");
+                    var log=options.Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="Вести журнал диктовки");
+                    log.IsChecked=true;
+                    Require(Preferences.Read().Diagnostics,"log checkbox on");
+                    log.IsChecked=false;
+                    Require(!Preferences.Read().Diagnostics,"log checkbox off");
                     var result=options.Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="Показывать уведомление после диктовки");
                     Require(result.IsChecked==true,"notice checkbox default");
                     result.IsChecked=false;
@@ -152,7 +172,7 @@ partial class Vox {
         foreach(var m in Pack.All)File.Delete(".local/"+m.FileName);
         File.Delete(".local/"+Pack.Vad);
         Directory.Delete(".local");
-        foreach(var file in new[]{"invalid.gz","history.sqlite","settings.xml"})File.Delete(file);
+        foreach(var file in new[]{"invalid.gz","history.sqlite","settings.xml",Engine.LogName,Engine.LogName+".1"})File.Delete(file);
         Directory.SetCurrentDirectory(root);
         Directory.Delete(temp);
     }

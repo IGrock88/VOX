@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
@@ -33,14 +35,40 @@ sealed class Engine : IDisposable {
     readonly Dispatcher dispatcher;
     readonly Action<string> message;
     public bool Busy {get;private set;}
+    public const string LogName="diagnostics.log";
+    static readonly object logLock=new object();
+    static readonly Regex diagnostic=new Regex(@"\Adiag \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} pid=\d+ session=\d+ [a-z_]+ ms=\d+\z");
+    public static bool SaveDiagnostic(string line){
+        if(line.Length>192 || !diagnostic.IsMatch(line))return false;
+        try{
+            lock(logLock){
+                var file=new FileInfo(LogName);
+                if(file.Exists && file.Length+line.Length+2>512*1024){
+                    File.Delete(LogName+".1");
+                    File.Move(LogName,LogName+".1");
+                }
+                File.AppendAllText(LogName,line.Substring(5)+Environment.NewLine);
+            }
+            return true;
+        }catch(IOException){return false;}
+        catch(UnauthorizedAccessException){return false;}
+    }
+    volatile bool logEnabled;
+    public void EnableDiagnostics(bool enabled){
+        logEnabled=enabled;
+        Command(enabled?"L":"D");
+    }
     public bool Ready {get{return window!=IntPtr.Zero;}}
     public Engine(Dispatcher d,Action<string> handler){dispatcher=d;message=handler;}
     public async Task<int> Start(Preferences p){
         Dispose();
         var info=Pack.ProcessInfo((p.Hold?"--host-hold ":"--host ")+p.Pack+" "+p.Language+" 0 "+p.Key+" "+Process.GetCurrentProcess().Id,".");
         info.RedirectStandardInput=true;
+        logEnabled=p.Diagnostics;
+        info.EnvironmentVariables["VOX_DIAGNOSTICS"]=logEnabled?"1":"0";
         info.EnvironmentVariables["VOX_DENOISE"]=p.Denoise?"1":"0";
         info.EnvironmentVariables["VOX_INPUT_ID"]=p.Device;
+        info.EnvironmentVariables["VOX_IDLE_MINUTES"]=p.UnloadMinutes.ToString();
         info.EnvironmentVariables["VOX_PAUSE_MS"]=p.PauseMs.ToString();
         info.EnvironmentVariables["VOX_TERMS"]=p.UseDictionary?p.Terms:"";
         info.EnvironmentVariables["VOX_RULES"]=p.RuleConfig();
@@ -65,6 +93,12 @@ sealed class Engine : IDisposable {
             string line;
             while(child==process && (line=await child.StandardOutput.ReadLineAsync().ConfigureAwait(false))!=null){
                 string received=line;
+                if(line.StartsWith("diag ",StringComparison.Ordinal)){
+                    if(child!=process || !logEnabled)continue;
+                    if(await Task.Run(()=>SaveDiagnostic(received)).ConfigureAwait(false))continue;
+                    logEnabled=false;
+                    received="log-error";
+                }
                 await dispatcher.InvokeAsync(new Action(()=>{
                     if(child!=process) return;
                     if(received=="idle") Busy=false;

@@ -88,7 +88,7 @@ partial class Vox {
         win.Closed+=delegate{small.Dispose();};
         return small;
     }
-    void Init(bool startup){
+    void CreateWindow(){
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Shell.xaml"))
             win=(Window)XamlReader.Load(stream);
         win.SourceInitialized+=delegate{
@@ -99,18 +99,32 @@ partial class Vox {
         win.MaxWidth=SystemParameters.WorkArea.Width;
         win.Height=Math.Min(win.Height,win.MaxHeight);
         win.Width=Math.Min(win.Width,win.MaxWidth);
-        win.Closing+=(s,e)=>{if(!quitting){e.Cancel=true;EndCheck();win.Hide();}};
-        var trayIcon=SetIcons(Assembly.GetExecutingAssembly());
+        win.Closing+=delegate{if(!quitting)EndCheck();};
+        win.Closed+=delegate{
+            win=null;
+            content=nav=historyList=null;
+            heading=badge=status=foot=levelText=downloadLabel=null;
+            level=downloadBar=null;testButton=null;output=null;devices=null;
+            if(!quitting)Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
+                new Action(()=>{if(win==null)GC.Collect();}));
+        };
+        SetIcons(Assembly.GetExecutingAssembly());
         content=Get<StackPanel>("ContentPanel"); nav=Get<StackPanel>("Nav");
         heading=Get<TextBlock>("Heading");badge=Get<TextBlock>("Badge");status=Get<TextBlock>("Status");foot=Get<TextBlock>("Foot");
         Get<Button>("Exit").Click+=delegate{Exit();};
+        win.PreviewKeyDown+=CaptureKey;
+        win.Deactivated+=delegate{if(learning){learning=false;engine.Command("R");Render();}};
+        devices=Input.Devices();
+        Render();
+    }
+    void Init(bool startup){
+        var trayIcon=new System.Drawing.Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("tray.ico"),Forms.SystemInformation.SmallIconSize);
         prefs=Preferences.Read();
         var pack=Pack.Find(prefs.Pack);
         if(pack==null || !pack.Codes.Contains(prefs.Language)) prefs=new Preferences();
         db=new Store();
         db.Prune(prefs.Days);
-        engine=new Engine(win.Dispatcher,OnMessage);
-        devices=Input.Devices();
+        engine=new Engine(Application.Current.Dispatcher,OnMessage);
         tray=new Forms.NotifyIcon{Icon=trayIcon,Text="Vox · Диктовка"};
         var menu=new Forms.ContextMenuStrip();
         menu.Items.Add("Открыть Vox",null,delegate{Open();});
@@ -127,21 +141,18 @@ partial class Vox {
         expiry.Tick+=delegate{db.Prune(prefs.Days);if(page==1) RefreshHistory();};
         expiry.Start();
         page=Active.Installed?0:2;
-        win.PreviewKeyDown+=CaptureKey;
-        win.Deactivated+=delegate{if(learning){learning=false;engine.Command("R");Render();}};
-        Render();
-        if(!startup)Intro();
+        if(!startup){CreateWindow();Intro();}
         if(Active.Installed) Apply(prefs);
     }
     Pack Active {get{return Pack.Find(prefs.Pack);}}
-    void Open(){win.Show();win.WindowState=WindowState.Normal;win.Activate();Render();}
+    void Open(){if(win==null)CreateWindow();else Render();win.Show();win.WindowState=WindowState.Normal;win.Activate();}
     void Exit(){
         if(quitting) return;
         if(cancel!=null){cancel.Cancel();closeAfterDownload=true;return;}
         EndCheck();
         quitting=true;
         engine.Dispose();
-        tray.Visible=false;tray.Dispose();
+        tray.Visible=false;tray.Icon.Dispose();tray.Dispose();
         db.Dispose();
         Application.Current.Shutdown();
     }
@@ -153,6 +164,7 @@ partial class Vox {
     }
     void Say(string text){feedback=text;Footer();}
     void Footer(){
+        if(status==null)return;
         status.Text=feedback.Length>0?feedback:problem.Length>0?problem:
             (Active.Installed?Pack.Names[prefs.Language]+"   ·   "+prefs.Key:"Установите языковой пакет");
         status.ToolTip=status.Text;
@@ -161,8 +173,11 @@ partial class Vox {
     }
     void OnMessage(string line){
         if(quitting) return;
+        if(line=="log-error"){Say("Не удалось записать журнал. Проверьте доступ к папке Vox.");return;}
         if(line=="conflict"){problem="Сочетание занято. Выберите другое.";Say("");return;}
         if(line.StartsWith("level ")){ShowLevel(line.Substring(6));return;}
+        if(line=="model-error"){problem="Не удалось загрузить модель. Проверьте языковой пакет и повторите диктовку.";Say("");return;}
+        if(line=="test" || line=="record")problem="";
         if(line=="test"){testing=true;Say("Запись теста · Esc для отмены");}
         else if(line.StartsWith("sample ")){
             sample=line.Substring(7).Replace('\u001e','\n');

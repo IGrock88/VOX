@@ -14,7 +14,7 @@ struct VoxCapture {
 
     bool start(UINT device = WAVE_MAPPER) {
         pcm.clear();
-        pcm.reserve(capacity);
+        pcm.reserve(4 * 16000);
         ZeroMemory(peaks, sizeof(peaks));
         WAVEFORMATEX format = {WAVE_FORMAT_PCM,1,16000,32000,2,16,0};
         if (waveInOpen(&handle,device,&format,0,0,CALLBACK_NULL)) return false;

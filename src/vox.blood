@@ -108,17 +108,17 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             std.sys.Stdio.eprintln("Ошибка модели. Проверьте .local/en-ru-uk.tzf и .local/silero_vad.onnx")
             return 2
         }
-        defer { Native.release(model) }
         let elapsed = Native.now() - start
         std.sys.Stdio.eprintln("load_ms=$elapsed")
         if probe || hosted {
             let file = Native.begin(model)
-            if file == 0 { return 2 }
+            if file == 0 { Native.release(model); return 2 }
             Native.close(file)
-            if probe { return 0 }
+            if probe { Native.release(model); return 0 }
             return desktop(model, args[4])
         }
         if args[0] == "--global" { return desktop(model, "") }
+        defer { Native.release(model) }
         if args[0] == "--mic" { return interactive(model)? }
         let status: u8 = 0
         for path in args {

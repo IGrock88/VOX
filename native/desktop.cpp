@@ -3,6 +3,7 @@
 #define UNICODE
 #include <windows.h>
 #include <algorithm>
+#include <atomic>
 #include "target.h"
 #include "paste.h"
 #include "microphone.h"
@@ -25,6 +26,20 @@ static void emitEvent(const std::string &line) {
     std::string msg=line+"\n";
     DWORD written;
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),msg.data(),(DWORD)msg.size(),&written,nullptr);
+}
+
+// Only fixed event names and numeric timing metadata cross the diagnostic channel.
+static std::atomic<bool> diagnostics{false};
+template<size_t N>
+static void traceEvent(uint64_t session,const char (&name)[N],ULONGLONG ms=0){
+    if(!diagnostics.load()) return;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    char line[192];
+    sprintf_s(line,"diag %04u-%02u-%02u %02u:%02u:%02u.%03u pid=%lu session=%llu %s ms=%llu",
+        t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds,
+        GetCurrentProcessId(),(unsigned long long)session,name,ms);
+    emitEvent(line);
 }
 
 static char command() {
@@ -68,12 +83,75 @@ struct Session {
     std::string original;
     Phase phase = Phase::idle;
     ULONGLONG until{};
-    HANDLE ready{}, audio{}, decoded{}, thread{};
+    HANDLE ready{}, audio{}, decoded{}, thread{}, changed{};
+    std::atomic<uint64_t> active{0};
+    uint64_t serial=0;
     std::string completed;
     int decodeError{};
     unsigned requested{}, fallback{};
     int registration{};
     bool quit{}, testing{}, learning{};
+
+    bool watchingRelease=false;
+
+    ULONGLONG releasedAt=0,nextReport=0;
+
+    static unsigned modifierFlag(USHORT vk){
+        switch(vk){
+            case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL: return MOD_CONTROL;
+            case VK_MENU: case VK_LMENU: case VK_RMENU: return MOD_ALT;
+            case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT: return MOD_SHIFT;
+            case VK_LWIN: case VK_RWIN: return MOD_WIN;
+            default: return 0;
+        }
+    }
+
+    void finishHold() {
+        releasedAt=GetTickCount64();
+        nextReport=releasedAt+250;
+        toggle();
+    }
+
+    void watchRelease() {
+        if(!vox_hold || testing) return;
+        // Observe only during a hold. Keep normal keyboard delivery intact.
+        RAWINPUTDEVICE keyboard{1,6,RIDEV_INPUTSINK,panel.hwnd};
+        watchingRelease=RegisterRawInputDevices(&keyboard,1,sizeof(keyboard))!=FALSE;
+    }
+
+    void stopWatching() {
+        if(!watchingRelease) return;
+        RAWINPUTDEVICE keyboard{1,6,RIDEV_REMOVE,nullptr};
+        RegisterRawInputDevices(&keyboard,1,sizeof(keyboard));
+        watchingRelease=false;
+    }
+
+    void rawInput(HRAWINPUT handle) {
+        if(!watchingRelease || phase!=Phase::recording) return;
+        RAWINPUT input{};
+        UINT bytes=sizeof(input);
+        if(GetRawInputData(handle,RID_INPUT,&input,&bytes,sizeof(RAWINPUTHEADER))==UINT(-1)
+           || input.header.dwType!=RIM_TYPEKEYBOARD) return;
+        const auto& key=input.data.keyboard;
+        if(!(key.Flags & RI_KEY_BREAK)) return;
+        if(key.VKey==(requested & 255))
+            traceEvent(serial,"key_up_raw",GetTickCount()-(DWORD)GetMessageTime());
+        else if(modifierFlag(key.VKey) & (requested>>8))
+            traceEvent(serial,"modifier_up",GetTickCount()-(DWORD)GetMessageTime());
+        else return;
+        finishHold();
+    }
+
+    bool released() {
+        if(!vox_hold || testing) return false;
+        auto down=[](int key){return (GetAsyncKeyState(key)&0x8000)!=0;};
+        const unsigned mods=requested>>8;
+        return !down(requested & 255)
+            || ((mods & MOD_CONTROL) && !down(VK_CONTROL))
+            || ((mods & MOD_ALT) && !down(VK_MENU))
+            || ((mods & MOD_SHIFT) && !down(VK_SHIFT))
+            || ((mods & MOD_WIN) && !down(VK_LWIN) && !down(VK_RWIN));
+    }
 
     void resultNotice(char code) {
         if (phase!=Phase::idle || last.empty()) return;
@@ -87,10 +165,15 @@ struct Session {
     }
 
     void idle(const wchar_t *message = L"") {
+        stopWatching();
         UnregisterHotKey(panel.hwnd,Cancel);
         phase = Phase::idle;
         notice = message;
         testing=false;
+        std::vector<short>().swap(mic.pcm);
+        if(active) traceEvent(serial,"idle");
+        active=0;
+        if(changed) SetEvent(changed);
         emitEvent("idle");
         until = GetTickCount64()+3300;
         if (notice.empty()) ShowWindow(panel.hwnd,SW_HIDE);
@@ -99,6 +182,7 @@ struct Session {
 
     void cancel() {
         if (phase == Phase::idle) return;
+        traceEvent(serial,"cancel");
         last.clear();
         if (phase == Phase::recording) mic.stop(false);
         if (phase == Phase::decoding || phase == Phase::cancelled) {
@@ -111,7 +195,12 @@ struct Session {
     void toggle(bool test=false) {
         if (learning || (phase!=Phase::idle && test!=testing)) return;
         if (phase == Phase::recording) {
-            if (!mic.stop(true)) return idle(L"Ошибка микрофона");
+            stopWatching();
+            if (!mic.stop(true)) {
+                traceEvent(serial,"stop_error");
+                return idle(L"Ошибка микрофона");
+            }
+            traceEvent(serial,"mic_stopped",releasedAt ? GetTickCount64()-releasedAt : 0);
             phase = Phase::decoding;
             emitEvent("decode");
             SetEvent(audio);
@@ -120,10 +209,21 @@ struct Session {
                 return idle(L"Клавиша Esc занята");
             last.clear();
             testing=test;
+            ++serial;
+            releasedAt=0;
+            nextReport=GetTickCount64()+1000;
+            if(test) traceEvent(serial,"test_start");
+            else if(vox_hold) traceEvent(serial,"hold_start");
+            else traceEvent(serial,"toggle_start");
+            watchRelease();
+            if(vox_hold && !test && !watchingRelease) traceEvent(serial,"poll_only");
             pause={};
             context=dictionary.empty() ? "" : termsFor(dictionary,activeExe());
             if (!mic.start(vox_parent ? Inputs::selected() : vox_device)) return idle(L"Микрофон недоступен");
             phase = Phase::recording;
+            traceEvent(serial,"mic_started");
+            active=serial;
+            if(changed) SetEvent(changed);
             emitEvent(test ? "test" : "record");
             panel.position();
         }
@@ -209,6 +309,8 @@ struct Session {
         if (owner && WaitForSingleObject(owner,0)!=WAIT_TIMEOUT) { quit=true; return; }
         if (vox_parent) {
             char c=command();
+            if (c=='L') { diagnostics=true; traceEvent(active.load(),"enabled"); }
+            if (c=='D') diagnostics=false;
             if (c=='H' || c=='N' || c=='F') resultNotice(c);
             if (c=='P' && phase==Phase::idle && !learning) {
                 learning=UnregisterHotKey(panel.hwnd,Toggle)!=0;
@@ -231,18 +333,27 @@ struct Session {
             return;
         }
         if (phase == Phase::cancelled) return;
+        if(diagnostics && now>=nextReport){
+            if(phase==Phase::recording && vox_hold && !testing) traceEvent(serial,"still_recording");
+            if(phase==Phase::decoding && releasedAt) traceEvent(serial,"pending_after_release",now-releasedAt);
+            nextReport=now+1000;
+        }
         if (phase == Phase::recording) {
             if (!mic.collect(true) || GetTickCount64()-mic.lastData > 2000) {
                 mic.stop(false);
                 return idle(L"Микрофон недоступен");
             }
             if (testing) emitEvent("level "+std::to_string(mic.peaks[15]));
-            bool released = vox_hold && !testing && !(GetAsyncKeyState(requested & 255) & 0x8000);
             bool silent=!vox_hold && !testing && pause.finished(mic.pcm,pauseMs);
-            if (released || silent || mic.pcm.size() >= VoxCapture::capacity) toggle(testing);
+            if(released()){
+                traceEvent(serial,"key_up_poll");
+                finishHold();
+            } else if(silent || mic.pcm.size() >= VoxCapture::capacity) toggle(testing);
         }
         if (phase == Phase::settling) {
             bool sent = deliver();
+            if(sent) traceEvent(serial,"sent");
+            else traceEvent(serial,"manual");
             if (vox_parent) {
                 int n=WideCharToMultiByte(CP_UTF8,0,last.data(),(int)last.size(),nullptr,0,nullptr,nullptr);
                 std::string utf8(n,0);
@@ -304,11 +415,26 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     static const UINT explorerRestart = RegisterWindowMessageW(L"TaskbarCreated");
     if (msg==explorerRestart && !vox_parent && app.registration) { app.panel.addIcon(); return 0; }
     switch(msg) {
+        case WM_APP+2:
+            if (wp && wp==app.active.load()) {
+                if(app.phase==Phase::recording) app.mic.stop(false);
+                ResetEvent(app.audio);
+                if(app.phase==Phase::cancelled) app.idle();
+                else {
+                    emitEvent("model-error");
+                    app.idle(L"Не удалось загрузить модель. Проверьте пакет.");
+                }
+            }
+            return 0;
         case WM_NCHITTEST: return HTTRANSPARENT;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_ERASEBKGND: return 1;
+        case WM_INPUT:
+            app.rawInput((HRAWINPUT)lp);
+            return wp==RIM_INPUT ? DefWindowProcW(w,msg,wp,lp) : 0;
         case WM_HOTKEY:
             if (wp==Toggle && (!vox_hold || app.phase==Phase::idle)) app.toggle();
+            else if(wp==Toggle) traceEvent(app.serial,"hotkey_ignored");
             if (wp==Cancel) app.cancel();
             return 0;
         case WM_TIMER: app.tick(); return 0;
@@ -348,11 +474,14 @@ static DWORD WINAPI uiThread(void*) {
         if (app.registration && !vox_parent && !app.panel.addIcon()) app.registration=0;
     }
     if (app.registration) emitEvent("ready "+std::to_string((uintptr_t)w));
+    diagnostics=vox_parent && toolSetting(L"VOX_DIAGNOSTICS")==L"1";
+    traceEvent(0,"ready");
     SetEvent(app.ready);
     MSG msg;
     while (app.registration && !app.quit && GetMessageW(&msg,nullptr,0,0)>0) {
         DispatchMessageW(&msg);
     }
+    app.stopWatching();
     app.buffer.shutdown();
     app.mic.stop(false);
     if (w) {
@@ -372,6 +501,7 @@ extern "C" void vox_shutdown() {
     }
     if (owner) CloseHandle(owner);
     if (app.ready) CloseHandle(app.ready);
+    if (app.changed) CloseHandle(app.changed);
     if (app.audio) CloseHandle(app.audio);
     if (app.decoded) CloseHandle(app.decoded);
 }
@@ -383,7 +513,8 @@ extern "C" int vox_start(unsigned requested,unsigned fallback) {
     app.ready=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     app.audio=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     app.decoded=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-    if (app.ready && app.audio && app.decoded) app.thread=CreateThread(nullptr,0,uiThread,nullptr,0,nullptr);
+    app.changed=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    if (app.changed && app.ready && app.audio && app.decoded) app.thread=CreateThread(nullptr,0,uiThread,nullptr,0,nullptr);
     if (app.thread) WaitForSingleObject(app.ready,INFINITE);
     if (!app.registration) vox_shutdown();
     return app.registration;
@@ -393,9 +524,35 @@ extern "C" uint64_t vox_audio_bytes() {
     return VoxCapture::capacity * sizeof(short);
 }
 
-extern "C" int vox_wait(unsigned char *out,size_t capacity) {
-    HANDLE handles[]={app.thread,app.audio};
-    if (WaitForMultipleObjects(2,handles,FALSE,INFINITE)!=WAIT_OBJECT_0+1) return -1;
+extern "C" unsigned vox_minutes() { return _wtoi(toolSetting(L"VOX_IDLE_MINUTES").c_str()); }
+extern "C" uint64_t vox_active() { return app.active.load(); }
+extern "C" void vox_trace(uint64_t id,unsigned step) {
+    switch(step){
+        case 0: traceEvent(id,"unloaded"); break;
+        case 1: traceEvent(id,"reload_start"); break;
+        case 2: traceEvent(id,"reload_done"); break;
+        case 3: traceEvent(id,"decode_start"); break;
+    }
+}
+extern "C" void vox_failed(uint64_t id) {
+    traceEvent(id,"reload_error");
+    SendMessageW(app.panel.hwnd,WM_APP+2,(WPARAM)id,0);
+}
+extern "C" int vox_wait(unsigned timeout) {
+    HANDLE handles[]={app.thread,app.audio,app.changed};
+#ifdef VOX_FIXTURE
+    if(timeout!=INFINITE && toolSetting(L"VOX_QA_FAST")==L"1") timeout=300;
+#endif
+    switch(WaitForMultipleObjects(3,handles,FALSE,timeout)){
+        case WAIT_TIMEOUT: return 0;
+        case WAIT_OBJECT_0+1: return 2;
+        case WAIT_OBJECT_0+2: return 1;
+        default: return -1;
+    }
+}
+// Only read after audio is signalled. UI retains PCM until decoded is consumed.
+extern "C" uint64_t vox_bytes() { return app.mic.pcm.size()*2; }
+extern "C" int vox_copy(unsigned char *out,size_t capacity) {
     size_t bytes=app.mic.pcm.size()*2;
     if (bytes>capacity) { PostMessageW(app.panel.hwnd,WM_CLOSE,0,0); return -1; }
     copyAudio(out,app.mic.pcm.data(),app.mic.pcm.size(),toolSetting(L"VOX_DENOISE")==L"1");
@@ -404,6 +561,8 @@ extern "C" int vox_wait(unsigned char *out,size_t capacity) {
 
 extern "C" void vox_deliver(const char *text,size_t size,int status) {
     app.completed.assign(size ? text : "",size);
+    if(status) traceEvent(app.active.load(),"decode_error");
+    else traceEvent(app.active.load(),"decode_done");
     app.decodeError=status;
     SetEvent(app.decoded);
 }

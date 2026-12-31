@@ -8,10 +8,10 @@ using System.Xml.Serialization;
 public class Preferences {
     public string Pack="en-ru-uk", Language="ru", Key="Ctrl+Alt+Space", Device="";
     public bool History=true, Hold=false;
-    public bool ShowResultNotice=true;
+    public bool ShowResultNotice=true, Diagnostics=false;
     public bool KeyboardInput=false, KeepDictation=false;
     public bool Denoise=true;
-    public int PauseMs=0;
+    public int PauseMs=0, UnloadMinutes=0;
     public bool UseDictionary=false, UseRules=false, Fillers=true, Repetitions=true, Commands=true, Substitutions=true;
     public string Terms="", Replacements="";
     public string RuleConfig(){

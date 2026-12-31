@@ -8,12 +8,27 @@
 #include "../native/microphone.h"
 #ifdef VOX_KEY_TEST
 static bool keys[256];
-static int checkedKey,attempts;
+static int spaceChecks,attempts;
 static SHORT mockKey(int key){
-    checkedKey=key;
+    if(key==VK_SPACE)++spaceChecks;
     return keys[key] ? (SHORT)0x8000 : 0;
 }
 #define GetAsyncKeyState mockKey
+static RAWINPUT rawKey{};
+static bool rawBound=false,rawAvailable=true;
+static BOOL mockRegister(PCRAWINPUTDEVICE devices,UINT,UINT){
+    rawBound=rawAvailable && devices->dwFlags==RIDEV_INPUTSINK;
+    return rawAvailable;
+}
+static UINT mockInput(HRAWINPUT,UINT,LPVOID dst,PUINT,UINT){
+    memcpy(dst,&rawKey,sizeof(rawKey));
+    return sizeof(rawKey);
+}
+#define RegisterRawInputDevices mockRegister
+#define GetRawInputData mockInput
+#else
+// The WAV worker has no physical hotkey. Exercise the polling fallback.
+#define RegisterRawInputDevices(...) FALSE
 #endif
 #include "../native/target.h"
 
@@ -62,6 +77,11 @@ static bool noExternalInput(const std::wstring& text){
 #else
 static bool noExternalInput(const std::wstring&){return false;}
 #endif
+// Scripted cancellation goes through WM_HOTKEY. Never reserve the user's Esc.
+static BOOL fixtureBind(HWND w,int id,UINT mods,UINT vk){
+    return vk==VK_ESCAPE ? TRUE : RegisterHotKey(w,id,mods,vk);
+}
+#define RegisterHotKey fixtureBind
 #define VoxCapture Fixture
 #define insertText noExternalInput
 #include "../native/desktop.cpp"
