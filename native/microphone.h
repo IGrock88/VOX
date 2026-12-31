@@ -3,7 +3,7 @@
 #include <vector>
 
 struct VoxCapture {
-    static constexpr DWORD capacity = 120 * 16000;
+    static constexpr DWORD capacity = 10 * 60 * 16000;
     static constexpr int frames = 640;
     HWAVEIN handle{};
     WAVEHDR headers[8]{};

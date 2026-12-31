@@ -18,7 +18,7 @@ static SHORT mockKey(int key){
 #include "../native/target.h"
 
 struct Fixture {
-    static constexpr DWORD capacity=120*16000;
+    static constexpr DWORD capacity=VoxCapture::capacity;
     ULONGLONG lastData=0;
     std::vector<short> pcm;
     int peaks[16]{};

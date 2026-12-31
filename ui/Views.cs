@@ -56,7 +56,7 @@ partial class Vox {
     }
     void Render(){
         nav.Children.Clear();content.Children.Clear();heading.Text=Titles[page];
-        for(int i=0;i<Titles.Length;i++){
+        foreach(int i in new[]{0,1,2,4,3}){
             int target=i;
             var button=Btn("",()=>Navigate(target));
             var items=new StackPanel{Orientation=Orientation.Horizontal};
@@ -76,6 +76,7 @@ partial class Vox {
         if(page==1) History();
         if(page==2) Models();
         if(page==3) Settings();
+        if(page==4) Processing();
         Footer();
     }
     void Home(){
@@ -236,7 +237,9 @@ partial class Vox {
             del.FontFamily=new FontFamily("Segoe MDL2 Assets");del.ToolTip="Удалить";
             del.Margin=new Thickness(6,0,0,0);actions.Children.Add(del);
             string meta=item.When.ToString("dd.MM.yyyy  HH:mm")+"   ·   "+item.Language.ToUpperInvariant()+"   ·   "+(item.Duration/1000.0).ToString("0.0")+" с";
-            historyList.Children.Add(Card(Row(meta,actions),Text(item.Text,15)));
+            if(item.Original==null)historyList.Children.Add(Card(Row(meta,actions),Text(item.Text,15)));
+            else historyList.Children.Add(Card(Row(meta,actions),Text(item.Text,15),Rule(),
+                Row("Оригинал",Btn("Копировать оригинал",()=>Copy(item.Original))),Text(item.Original,14,Dim)));
         }
         if(entries.Count>limit)historyList.Children.Add(Btn("Показать ещё",()=>{limit+=30;RefreshHistory();}));
     }

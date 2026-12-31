@@ -10,6 +10,14 @@ public class Preferences {
     public bool History=true, Hold=false;
     public bool ShowResultNotice=true;
     public bool KeyboardInput=false, KeepDictation=false;
+    public bool Denoise=true;
+    public int PauseMs=0;
+    public bool UseDictionary=false, UseRules=false, Fillers=true, Repetitions=true, Commands=true, Substitutions=true;
+    public string Terms="", Replacements="";
+    public string RuleConfig(){
+        if(!UseRules)return "";
+        return (Fillers?"F":"")+(Repetitions?"R":"")+(Commands?"C":"")+(Substitutions?"S\n"+Replacements:"");
+    }
     public int Days=30;
     static readonly XmlSerializer Format=new XmlSerializer(typeof(Preferences));
     const string FileName="settings.xml";
@@ -32,7 +40,7 @@ class Entry {
     public long Id;
     public DateTime When;
     public int Duration;
-    public string Language, Text;
+    public string Language, Text, Original;
 }
 
 sealed class Store : IDisposable {
@@ -48,8 +56,18 @@ sealed class Store : IDisposable {
     IntPtr db;
     public Store(){
         if(sqlite3_open16("history.sqlite",out db)!=0) throw new IOException("Не удалось открыть историю");
-        Query("PRAGMA secure_delete=ON");
-        Query("CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, utc INTEGER, ms INTEGER, lang TEXT, phrase TEXT)");
+        try{
+            Query("PRAGMA secure_delete=ON");
+            Query("CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, utc INTEGER, ms INTEGER, lang TEXT, phrase TEXT, original TEXT)");
+            IntPtr stmt;
+            if(sqlite3_prepare16_v2(db,"PRAGMA table_info(history)",-1,out stmt,IntPtr.Zero)!=0)throw new IOException();
+            bool found=false;
+            try {
+                while(sqlite3_step(stmt)==100)
+                    if(Marshal.PtrToStringUni(sqlite3_column_text16(stmt,1))=="original")found=true;
+            }finally{sqlite3_finalize(stmt);}
+            if(!found)Query("ALTER TABLE history ADD COLUMN original TEXT");
+        }catch{Dispose();throw;}
     }
     public void Dispose(){if(db!=IntPtr.Zero) sqlite3_close(db);db=IntPtr.Zero;}
     List<Entry> Query(string sql,params string[] args){
@@ -66,16 +84,17 @@ sealed class Store : IDisposable {
                     When=new DateTime(sqlite3_column_int64(stmt,1),DateTimeKind.Utc).ToLocalTime(),
                     Duration=(int)sqlite3_column_int64(stmt,2),
                     Language=Marshal.PtrToStringUni(sqlite3_column_text16(stmt,3)),
-                    Text=Marshal.PtrToStringUni(sqlite3_column_text16(stmt,4))});
+                    Text=Marshal.PtrToStringUni(sqlite3_column_text16(stmt,4)),
+                    Original=Marshal.PtrToStringUni(sqlite3_column_text16(stmt,5))});
             }
             if(rc!=101) throw new IOException("Не удалось изменить историю");
             return rows;
         } finally {sqlite3_finalize(stmt);}
     }
-    public bool Add(Preferences p,int ms,string text){
+    public bool Add(Preferences p,int ms,string text,string original=null){
         if(!p.History || String.IsNullOrWhiteSpace(text))return false;
-        Query("INSERT INTO history(utc,ms,lang,phrase) VALUES(?,?,?,?)",
-            DateTime.UtcNow.Ticks.ToString(),ms.ToString(),p.Language,text);
+        Query("INSERT INTO history(utc,ms,lang,phrase,original) VALUES(?,?,?,?,NULLIF(?,''))",
+            DateTime.UtcNow.Ticks.ToString(),ms.ToString(),p.Language,text,original==text?"":original??"");
         return true;
     }
     public void Prune(int days){
@@ -84,7 +103,8 @@ sealed class Store : IDisposable {
     public void Delete(long id){Query("DELETE FROM history WHERE id=?",id.ToString());}
     public void Clear(){Query("DELETE FROM history");}
     public IEnumerable<Entry> Search(string word){
-        return Query("SELECT id,utc,ms,lang,phrase FROM history ORDER BY id DESC")
-            .Where(x=>x.Text.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0);
+        return Query("SELECT id,utc,ms,lang,phrase,original FROM history ORDER BY id DESC")
+            .Where(x=>x.Text.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0 ||
+                (x.Original!=null && x.Original.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0));
     }
 }

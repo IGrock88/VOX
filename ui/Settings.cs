@@ -97,7 +97,17 @@ partial class Vox {
         DockPanel.SetDock(check,Dock.Right);
         var bar=new DockPanel();
         bar.Children.Add(check);bar.Children.Add(levelText);
-        content.Children.Add(Card(picker,level,bar));
+        var denoise=Option("Шумоподавление",prefs.Denoise);
+        denoise.IsEnabled=box.IsEnabled;
+        denoise.Click+=delegate{
+            if(engine.Busy || switching){denoise.IsChecked=prefs.Denoise;return;}
+            StopMeter();
+            var next=prefs.Clone();
+            next.Denoise=denoise.IsChecked==true;
+            Apply(next);
+        };
+        content.Children.Add(Card(picker,level,bar,Rule(),denoise,
+            Text("Ослабляет низкочастотный гул при диктовке и в тесте.",12,Dim)));
         Label("Тест распознавания");
         testButton=Btn(testing?"Остановить":"Тест",()=>{
             StopMeter();
@@ -122,8 +132,16 @@ partial class Vox {
             ?"Если поле теряет фокус из-за Alt, попробуйте Ctrl+Alt+Space.":null;
         content.Children.Add(Card(Row("Горячая клавиша",record,hint),Rule(),Row("Режим записи",mode,
             prefs.Hold?"Отпустите основную клавишу для остановки":"Нажмите ещё раз для остановки")));
+        var pauses=new[]{0,1000,1500,2000,3000,5000};
+        var pause=Choose(new[]{"Выключена","1 секунда","1,5 секунды","2 секунды","3 секунды","5 секунд"}.ToList(),
+            Math.Max(0,Array.IndexOf(pauses,prefs.PauseMs)),i=>{
+                var next=prefs.Clone();next.PauseMs=pauses[i];Apply(next);
+            });
+        pause.IsEnabled=mode.IsEnabled && !prefs.Hold;
+        content.Children.Add(Card(Row("Остановка по тишине",pause,prefs.Hold?
+            "Доступна в режиме «По нажатию».":"После начала речи запись завершится при паузе. Лимит — 10 минут.")));
         Label("Вывод");
-        var method=Choose(new[]{"Буфер обмена (Ctrl+V)","Эмуляция клавиатуры"}.ToList(),prefs.KeyboardInput?1:0,i=>{
+        var method=Choose(new[]{"Буфер обмена (авто)","Эмуляция клавиатуры"}.ToList(),prefs.KeyboardInput?1:0,i=>{
             var next=prefs.Clone();next.KeyboardInput=i==1;Apply(next);
         });
         var clipboard=Choose(new[]{"Восстанавливать","Оставлять диктовку"}.ToList(),prefs.KeepDictation?1:0,i=>{
@@ -132,7 +150,7 @@ partial class Vox {
         method.IsEnabled=!switching && !engine.Busy && !learning;
         clipboard.IsEnabled=method.IsEnabled && !prefs.KeyboardInput;
         content.Children.Add(Card(Row("Метод вставки",method,prefs.KeyboardInput?
-            "Ввод без буфера обмена.":"Vox сам нажмёт Ctrl+V."),Rule(),
+            "Ввод без буфера обмена.":"Vox выберет команду вставки по полю ввода."),Rule(),
             Row("После вставки",clipboard,prefs.KeyboardInput?"Буфер не используется.":
                 prefs.KeepDictation?"В буфере останется текст диктовки.":"Vox вернёт прежнее содержимое буфера.")));
         Label("История");

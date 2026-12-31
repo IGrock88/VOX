@@ -8,6 +8,8 @@
 #include "microphone.h"
 #include "overlay.h"
 #include "inputs.h"
+#include "tools.h"
+#include "noise.h"
 
 // One UI thread owns all HWNDs, COM objects and WinMM buffers. Blood runs
 // inference on the caller thread. No new capture until that result is consumed.
@@ -54,11 +56,16 @@ extern "C" int vox_meter() {
 }
 
 struct Session {
+    PauseDetector pause;
+    unsigned pauseMs=0;
+    std::wstring dictionary;
+    std::string context;
     Overlay panel;
     PasteBuffer buffer;
     bool paste=false,keep=false;
     VoxCapture mic;
     std::wstring last, notice;
+    std::string original;
     Phase phase = Phase::idle;
     ULONGLONG until{};
     HANDLE ready{}, audio{}, decoded{}, thread{};
@@ -113,6 +120,8 @@ struct Session {
                 return idle(L"Клавиша Esc занята");
             last.clear();
             testing=test;
+            pause={};
+            context=dictionary.empty() ? "" : termsFor(dictionary,activeExe());
             if (!mic.start(vox_parent ? Inputs::selected() : vox_device)) return idle(L"Микрофон недоступен");
             phase = Phase::recording;
             emitEvent(test ? "test" : "record");
@@ -126,26 +135,71 @@ struct Session {
         if (phase != Phase::decoding) return;
         if (result.error) return idle(L"Ошибка распознавания");
         if (!result.size) return idle(L"Речь не обнаружена");
+        // Blood separates the optional original from formatted text with a tab.
+        // Avoid CR/LF inside the single-line pipe protocol.
+        std::string text(result.bytes,result.size);
+        auto sep=text.find('\t');
+        original.clear();
+        if (sep!=std::string::npos) {
+            original=text.substr(0,sep);
+            text.erase(0,sep+1);
+        }
         if (testing) {
-            emitEvent("sample "+std::string(result.bytes,result.size));
+            std::replace(text.begin(),text.end(),'\n','\x1e');
+            emitEvent("sample "+text);
             return idle();
         }
-        int n = MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,result.bytes,(int)result.size,nullptr,0);
+        int n = MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),(int)text.size(),nullptr,0);
         if (!n) return idle(L"Ошибка текста");
         last.resize(n);
-        MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,result.bytes,(int)result.size,last.data(),n);
+        MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),(int)text.size(),last.data(),n);
         phase = Phase::settling;
+    }
+
+    static HWND focusedControl(HWND window) {
+        GUITHREADINFO gui{sizeof(gui)};
+        DWORD tid=GetWindowThreadProcessId(window,nullptr);
+        if (!tid || !GetGUIThreadInfo(tid,&gui) || !gui.hwndFocus) return nullptr;
+        return gui.hwndFocus==window || IsChild(window,gui.hwndFocus) ? gui.hwndFocus : nullptr;
+    }
+
+    static bool acceptsPaste(HWND control) {
+        wchar_t name[128]{};
+        if (!control || !GetClassNameW(control,name,128)) return false;
+        for (auto known : {L"Edit",L"RichEdit",L"RichEdit20A",L"RichEdit20W",
+                           L"RichEdit50W",L"Scintilla"})
+            if (!_wcsicmp(name,known)) return true;
+        return false;
+    }
+
+    bool pasteOnce() {
+        HWND window=GetForegroundWindow();
+        if (!window || !buffer.current()) return false;
+        HWND control=focusedControl(window);
+        if (acceptsPaste(control)) {
+            // Give clipboard listeners a turn before a synchronous paste.
+            Sleep(5);
+            // A timeout is ambiguous. Never issue a second insertion.
+            DWORD_PTR result=0;
+            return GetForegroundWindow()==window && focusedControl(window)==control &&
+                buffer.current() && SendMessageTimeoutW(control,WM_PASTE,0,0,
+                    SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,250,&result)!=0;
+        }
+        auto events=pasteKeys();
+        return buffer.current() && GetForegroundWindow() &&
+            SendInput((UINT)events.size(),events.data(),sizeof(INPUT))==events.size();
     }
 
     bool deliver() {
         // A registered Ctrl+V would intercept our own paste and start another recording.
         unsigned active=registration==2 ? fallback : requested;
         if (!GetForegroundWindow() || last.empty() || last.size()>32000) return false;
-        if (!paste || active==((MOD_CONTROL<<8)|'V') || !buffer.stage(panel.hwnd,last,keep))
-            return insertText(last);
-        auto events=pasteKeys();
-        bool sent=buffer.current() && GetForegroundWindow() &&
-                  SendInput((UINT)events.size(),events.data(),sizeof(INPUT))==events.size();
+        if (!paste || active==((MOD_CONTROL<<8)|'V') || !buffer.stage(panel.hwnd,last,keep)) {
+            auto singleLine=last;
+            std::replace(singleLine.begin(),singleLine.end(),L'\n',L' ');
+            return insertText(singleLine);
+        }
+        bool sent=pasteOnce();
         buffer.finish(sent,keep);
         return sent;
     }
@@ -184,7 +238,8 @@ struct Session {
             }
             if (testing) emitEvent("level "+std::to_string(mic.peaks[15]));
             bool released = vox_hold && !testing && !(GetAsyncKeyState(requested & 255) & 0x8000);
-            if (released || mic.pcm.size() >= VoxCapture::capacity) toggle(testing);
+            bool silent=!vox_hold && !testing && pause.finished(mic.pcm,pauseMs);
+            if (released || silent || mic.pcm.size() >= VoxCapture::capacity) toggle(testing);
         }
         if (phase == Phase::settling) {
             bool sent = deliver();
@@ -192,7 +247,10 @@ struct Session {
                 int n=WideCharToMultiByte(CP_UTF8,0,last.data(),(int)last.size(),nullptr,0,nullptr,nullptr);
                 std::string utf8(n,0);
                 WideCharToMultiByte(CP_UTF8,0,last.data(),(int)last.size(),utf8.data(),n,nullptr,nullptr);
-                emitEvent(std::string(sent ? "sent " : "manual ")+std::to_string(mic.pcm.size()/16)+" "+utf8);
+                std::replace(utf8.begin(),utf8.end(),'\n','\x1e');
+                emitEvent(std::string(sent ? "sent " : "manual ")+std::to_string(mic.pcm.size()/16)+" "+
+                          (original.empty()?utf8:original+"\t"+utf8));
+                original.clear();
             }
             return idle(sent || vox_parent ? L"" : L"Vox в трее → Скопировать");
         }
@@ -230,6 +288,18 @@ struct Session {
 };
 static Session app;
 
+extern "C" const char* vox_context(){
+    static const auto cli=termsFor(toolSetting(L"VOX_TERMS"),L"");
+    return vox_parent ? app.context.c_str() : cli.c_str();
+}
+
+extern "C" int vox_rules(unsigned char* dst,size_t capacity){
+    auto value=utf8Setting(toolSetting(L"VOX_RULES"));
+    if(value.size()>capacity)return 0;
+    memcpy(dst,value.data(),value.size());
+    return (int)value.size();
+}
+
 static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     static const UINT explorerRestart = RegisterWindowMessageW(L"TaskbarCreated");
     if (msg==explorerRestart && !vox_parent && app.registration) { app.panel.addIcon(); return 0; }
@@ -253,6 +323,9 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 static DWORD WINAPI uiThread(void*) {
+    app.dictionary=toolSetting(L"VOX_TERMS");
+    unsigned ms=_wtoi(toolSetting(L"VOX_PAUSE_MS").c_str());
+    if(ms>=500 && ms<=10000)app.pauseMs=ms;
 #ifndef VOX_FIXTURE
     wchar_t output[16]{};
     if (vox_parent && GetEnvironmentVariableW(L"VOX_OUTPUT",output,16)<16) {
@@ -316,12 +389,16 @@ extern "C" int vox_start(unsigned requested,unsigned fallback) {
     return app.registration;
 }
 
+extern "C" uint64_t vox_audio_bytes() {
+    return VoxCapture::capacity * sizeof(short);
+}
+
 extern "C" int vox_wait(unsigned char *out,size_t capacity) {
     HANDLE handles[]={app.thread,app.audio};
     if (WaitForMultipleObjects(2,handles,FALSE,INFINITE)!=WAIT_OBJECT_0+1) return -1;
     size_t bytes=app.mic.pcm.size()*2;
     if (bytes>capacity) { PostMessageW(app.panel.hwnd,WM_CLOSE,0,0); return -1; }
-    if (bytes) memcpy(out,app.mic.pcm.data(),bytes);
+    copyAudio(out,app.mic.pcm.data(),app.mic.pcm.size(),toolSetting(L"VOX_DENOISE")==L"1");
     return (int)bytes;
 }
 

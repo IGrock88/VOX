@@ -3,6 +3,7 @@ namespace vox
 priv extern service Desktop {
     fn start(requested: u32, fallback: u32) -> i32 = "vox_start"
     fn wait(mut pcm: [u8]) -> i32 = "vox_wait"
+    fn rules(mut dst: [u8]) -> i32 = "vox_rules"
     fn deliver(text: [u8], status: i32) = "vox_deliver"
     fn shutdown() = "vox_shutdown"
 }
@@ -88,13 +89,21 @@ priv fn desktop(model: u64, configured: str) -> u8 needs { Desktop, Native, std.
         std.sys.Stdio.eprintln("Сочетание недоступно. Используется $previous")
     }
     std.sys.Stdio.eprintln("Esc — отмена. Скопировать результат или выйти можно через значок Vox в трее.")
-    let audio = Vec.filled<u8>(3840000, 0)
+    let audio = Vec.filled<u8>(Native.audio_bytes(), 0)
+    let settings = Vec.filled<u8>(32768, 0)
+    let length = Desktop.rules(mut settings)
+    let rules = std.text.from_utf8_slice(settings[0..length.to_u64()]) ?? ""
     loop {
         let n = Desktop.wait(mut audio)
         if n < 0 { break }
         if decode(model, audio[0..n.to_u64()]) is .Some(text) {
             let clean = text.replace("\r", " ").replace("\n", " ").replace("\t", " ").trim()
-            Desktop.deliver(clean, 0)
+            let result = processed(clean, rules)
+            if result == clean {
+                Desktop.deliver(clean, 0)
+            } else {
+                Desktop.deliver("$clean\t$result", 0)
+            }
         } else {
             Desktop.deliver("", 1)
         }

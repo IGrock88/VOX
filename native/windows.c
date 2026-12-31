@@ -36,8 +36,12 @@ tinyasr_models *vox_load(void) {
     return model;
 }
 
+extern const char *vox_context(void);
 tinyasr_file *vox_begin(tinyasr_models *model) {
-    return tinyasr_file_new(model, language, 0, NULL, 0);
+    tinyasr_file *file=tinyasr_file_new(model, language, 0, NULL, 0);
+    const char *terms=vox_context();
+    if (file && terms && *terms) tinyasr_file_set_context(file,terms,NULL,NULL,0);
+    return file;
 }
 
 void vox_push(tinyasr_file *file, const unsigned char *bytes, size_t n) {

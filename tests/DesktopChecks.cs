@@ -50,6 +50,11 @@ partial class Vox {
         var old=Preferences.Read();
         Require(!old.KeyboardInput && !old.KeepDictation && old.Key=="F9","legacy output defaults");
         Require(old.ShowResultNotice && new Preferences().ShowResultNotice,"notice enabled by default");
+        Require(old.Denoise && old.PauseMs==0 && !old.UseDictionary && old.RuleConfig()=="","legacy verbatim");
+        var tools=new Preferences{Denoise=false,PauseMs=1500,UseRules=true,UseDictionary=true,Terms="Vox\nchrome.exe=OpenSpec",Replacements="кодекс=Codex"};
+        tools.Save();
+        var saved=Preferences.Read();
+        Require(!saved.Denoise && saved.PauseMs==1500 && saved.UseDictionary && saved.Terms.Replace("\r","")==tools.Terms && saved.RuleConfig()=="FRCS\nкодекс=Codex","processing settings");
         var p=new Preferences{Key="F9",Hold=true,Language="uk",Device="input-9",Days=7,KeyboardInput=true,KeepDictation=true,ShowResultNotice=false};
         p.Save();
         var restored=Preferences.Read();
@@ -57,6 +62,19 @@ partial class Vox {
         Require(restored.KeyboardInput && restored.KeepDictation,"output settings");
         Require(restored.Hold && restored.Key=="F9" && restored.Device=="input-9" && restored.Days==7 && restored.Language=="uk","settings");
         using(var store=new Store()){
+            var query=typeof(Store).GetMethod("Query",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+            foreach(string sql in new[]{"DROP TABLE history","CREATE TABLE history(id INTEGER PRIMARY KEY,utc INTEGER,ms INTEGER,lang TEXT,phrase TEXT)","INSERT INTO history VALUES(1,637000000000000000,500,'ru','Архив')"})
+                query.Invoke(store,new object[]{sql,new string[0]});
+        }
+        using(var store=new Store()){
+            Require(store.Search("архив").Single().Original==null,"legacy migration");
+            store.Add(p,100,"Первая\nвторая","Исходная фраза");
+            Require(store.Search("исходная").Single().Id==store.Search("вторая").Single().Id,"paired search");
+            p.History=false;
+            Require(!store.Add(p,100,"Один","Два") && store.Search("").Count()==2,"private pair");
+            p.History=true;
+            store.Clear();
+            Console.WriteLine("OK: legacy migration, paired history, settings");
             Require(store.Add(p,1720,"Первая фраза"),"notice includes history");
             store.Add(p,2950,"Тест 'Vox' 42");
             p.History=false;
@@ -101,13 +119,14 @@ partial class Vox {
         var surface=(Grid)viewer.win.Content;
         foreach(double scale in new[]{1,1.25,1.5}){
             var size=new Size(764,Math.Min(777,1000/scale));
-            for(viewer.page=0;viewer.page<4;viewer.page++){
+            for(viewer.page=0;viewer.page<5;viewer.page++){
                 viewer.prefs.Key=scale==1.25?"Alt+B":"Ctrl+Alt+Space";
                 viewer.Render();
                 surface.Measure(size);surface.Arrange(new Rect(size));surface.UpdateLayout();
                 if(viewer.page==3){
                     var options=viewer.content.Children.OfType<Border>().Select(b=>b.Child).OfType<StackPanel>()
                         .SelectMany(s=>s.Children.OfType<CheckBox>());
+                    Require(options.Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="Шумоподавление").IsChecked==true,"noise setting");
                     var result=options.Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="Показывать уведомление после диктовки");
                     Require(result.IsChecked==true,"notice checkbox default");
                     result.IsChecked=false;
@@ -117,7 +136,7 @@ partial class Vox {
                     viewer.Get<ScrollViewer>("Scroll").ScrollToTop();
                     surface.UpdateLayout();
                 }
-                Require(viewer.nav.Children.Count==4 && viewer.content.ActualWidth>400,"layout");
+                Require(viewer.nav.Children.Count==5 && viewer.content.ActualWidth>400,"layout");
                 var logo=viewer.Get<Image>("Logo");
                 Require(logo.Source!=null && logo.ActualWidth>=64 && logo.ActualHeight>=64,"sidebar logo");
                 if(viewer.page==2)Require(viewer.heading.Text=="Яз. пакеты" &&
@@ -129,7 +148,7 @@ partial class Vox {
             }
         }
         smallIcon.Dispose();viewer.db.Dispose();viewer.engine.Dispose();
-        Console.WriteLine("OK: WPF render 4 views x 100/125/150%");
+        Console.WriteLine("OK: WPF render 5 views x 100/125/150%");
         foreach(var m in Pack.All)File.Delete(".local/"+m.FileName);
         File.Delete(".local/"+Pack.Vad);
         Directory.Delete(".local");

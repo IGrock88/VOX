@@ -39,7 +39,11 @@ sealed class Engine : IDisposable {
         Dispose();
         var info=Pack.ProcessInfo((p.Hold?"--host-hold ":"--host ")+p.Pack+" "+p.Language+" 0 "+p.Key+" "+Process.GetCurrentProcess().Id,".");
         info.RedirectStandardInput=true;
+        info.EnvironmentVariables["VOX_DENOISE"]=p.Denoise?"1":"0";
         info.EnvironmentVariables["VOX_INPUT_ID"]=p.Device;
+        info.EnvironmentVariables["VOX_PAUSE_MS"]=p.PauseMs.ToString();
+        info.EnvironmentVariables["VOX_TERMS"]=p.UseDictionary?p.Terms:"";
+        info.EnvironmentVariables["VOX_RULES"]=p.RuleConfig();
         info.EnvironmentVariables["VOX_OUTPUT"]=p.KeyboardInput?"keyboard":p.KeepDictation?"keep":"restore";
         var child=process=Process.Start(info);
         var hello=child.StandardOutput.ReadLineAsync();

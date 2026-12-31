@@ -17,8 +17,8 @@ using System.Windows.Threading;
 using Forms=System.Windows.Forms;
 
 partial class Vox {
-    static readonly string[] Titles={"Диктовка","История","Яз. пакеты","Настройки"};
-    static readonly string[] Symbols={"\uE720","\uE81C","\uE896","\uE713"};
+    static readonly string[] Titles={"Диктовка","История","Яз. пакеты","Настройки","Обработка"};
+    static readonly string[] Symbols={"\uE720","\uE81C","\uE896","\uE713","\uE70F"};
     Window win;
     StackPanel content,nav;
     TextBlock heading,badge,status,foot;
@@ -165,7 +165,7 @@ partial class Vox {
         if(line.StartsWith("level ")){ShowLevel(line.Substring(6));return;}
         if(line=="test"){testing=true;Say("Запись теста · Esc для отмены");}
         else if(line.StartsWith("sample ")){
-            sample=line.Substring(7);
+            sample=line.Substring(7).Replace('\u001e','\n');
             if(output!=null)output.Text=sample;
         }
         else if(line=="record"){StopMeter();last="";clipboardItem.Enabled=false;Say("Идёт запись");}
@@ -175,11 +175,12 @@ partial class Vox {
         else if(line=="failure"){problem="Движок остановлен. Запустите его снова.";Say("");}
         else if(line.StartsWith("sent ") || line.StartsWith("manual ")){
             var fields=line.Split(new[]{' '},3);
-            last=fields[2];
+            var versions=fields[2].Split(new[]{'\t'},2);
+            last=versions.Last().Replace('\u001e','\n');
             clipboardItem.Enabled=true;
             Say(fields[0]=="sent"?"Текст передан в поле":"Скопируйте текст в окне Vox или в трее");
             bool saved=false;
-            try {saved=db.Add(prefs,int.Parse(fields[1]),last);}
+            try {saved=db.Add(prefs,int.Parse(fields[1]),last,versions.Length==2?versions[0]:null);}
             catch(IOException){Say("Не удалось сохранить историю. Текст доступен в трее.");}
             if(prefs.ShowResultNotice)engine.Command(saved?"H":"N");
             else if(fields[0]=="manual")engine.Command("F");
@@ -200,6 +201,7 @@ partial class Vox {
             if(code==0){
                 prefs=next;
                 prefs.Save();
+                if(page==4)feedback="Настройки обработки сохранены";
             } else {
                 string reason=code==4?"Сочетание занято. Выберите другое.":"Не удалось загрузить пакет. Переустановите его.";
                 if(restore && await engine.Start(prefs)==0) feedback=reason;

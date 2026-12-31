@@ -2,6 +2,7 @@ namespace vox
 
 priv extern service Native {
     fn configure(pack: [u8], language: [u8], device: u32, parent: u32, hold: u32) -> i32 = "vox_configure"
+    fn audio_bytes() -> u64 = "vox_audio_bytes"
     fn meter() -> u8 = "vox_meter"
     fn inputs() -> u8 = "vox_inputs"
     fn load() -> u64 = "vox_load"
@@ -67,8 +68,8 @@ priv fn interactive(model: u64) -> u8 needs { Native, std.sys.Stdio } fails { st
         let key = Native.key()
         if key == 27 { return 0 }
         if key != 13 { continue }
-        let audio = Vec.filled<u8>(3840000, 0)
-        std.sys.Stdio.eprintln("● Запись до 120 с. Enter — завершить, Esc — отменить")
+        let audio = Vec.filled<u8>(Native.audio_bytes(), 0)
+        std.sys.Stdio.eprintln("● Запись до 10 мин. Enter — завершить, Esc — отменить")
         let count = Native.capture(mut audio, 4294967295)
         if count == -2 {
             std.sys.Stdio.eprintln("Запись отменена")

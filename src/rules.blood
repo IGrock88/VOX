@@ -1,0 +1,211 @@
+namespace vox
+
+// Match Russian commands and Latin product names without changing the output casing.
+priv fn folded(word: str) -> str {
+    let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
+    let lower = "abcdefghijklmnopqrstuvwxyzабвгдеёжзийклмнопрстуфхцчшщъыьэюя"
+    let result = ""
+    let pos: u64 = 0
+    while pos < word.len() {
+        let end = pos + 1
+        while !word.is_char_boundary(end) { end += 1 }
+        let ch = word[pos..end]
+        let loc = upper.find(ch) ?? upper.len()
+        if loc == upper.len() { result.push(ch) }
+        else { result.push(lower[loc..loc + end - pos]) }
+        pos = end
+    }
+    result
+}
+
+priv fn stem(token: str) -> str {
+    let end = token.len()
+    while end > 0 {
+        let c = token.byte(end - 1)
+        if c != 46 && c != 44 && c != 33 && c != 63 && c != 58 && c != 59 { break }
+        end -= 1
+    }
+    token[0..end].clone()
+}
+
+priv fn command_token(pair: str) -> str {
+    match pair {
+        "новая строка" => "\n",
+        "новый абзац" => "\n\n",
+        "открыть скобку" => "(",
+        "закрыть скобку" => ")",
+        _ => "",
+    }
+}
+
+// Protect number sequences and common lexical repeats even if ASR omitted the hyphen.
+priv fn protected_repeat(key: str) -> bool {
+    for pos in 0..key.len() {
+        let c = key.byte(pos)
+        if c >= 48 && c <= 57 { return true }
+    }
+    let fixed = "|фифти|fifty|чуть|еле|едва|очень|вот|только|давно|тихо|крепко|далеко|близко|быстро|медленно|много|мало|сильно|высоко|низко|редко|часто|скоро|самый|самая|самое|самые|большой|большая|большое|маленький|маленькая|маленькое|белый|синий|синяя|чёрный|черный|красный|пока|bye|ха|хи|хо|гав|мяу|тук|кап|дин|ку|му|баю|тс|эй|ай|ой|"
+    !key.is_empty() && !key.contains("|") && fixed.contains("|$key|")
+}
+
+// Keep lexical reduplications and ordinary compounds intact.
+priv fn collapse_hyphen(token: str) -> str {
+    if !token.contains("-") { return token.clone() }
+    let base = stem(token)
+    let parts = base.split("-")
+    let first = folded(parts[0])
+    if first.is_empty() || first == "э" || protected_repeat(first) { return token.clone() }
+    for n in 1..parts.len() {
+        if folded(parts[n]) != first { return token.clone() }
+    }
+    let result = parts[0].clone()
+    result.push(token[base.len()..token.len()])
+    result
+}
+
+priv fn collapse_repeats(input: Vec<str>) -> Vec<str> {
+    let tokens: Vec<str> = []
+    let keys: Vec<str> = []
+    let stops: Vec<bool> = []
+    for word in input {
+        if word.is_empty() { continue }
+        let token = collapse_hyphen(word)
+        let base = stem(token)
+        keys.push(folded(base))
+        stops.push(token != base && token[base.len()..token.len()] != ",")
+        tokens.push(token)
+    }
+    let result: Vec<str> = []
+    let start: u64 = 0
+    while start < tokens.len() {
+        let width: u64 = 1
+        let end = start + 1
+        // Try the shortest period first, so four copies reduce to one.
+        while width <= 5 && start + 2 * width <= tokens.len() {
+            if width == 1 && keys[start] == keys[start + 1] && protected_repeat(keys[start]) { break }
+            let next = start + width
+            while next + width <= tokens.len() && !stops[next - 1] {
+                let j: u64 = 0
+                while j < width {
+                    if keys[start + j].is_empty() || keys[start + j] != keys[next + j] { break }
+                    if j + 1 < width && (stops[start + j] || stops[next + j]) { break }
+                    j += 1
+                }
+                if j != width { break }
+                next += width
+            }
+            if next > start + width {
+                for k in start..(start + width - 1) { result.push(tokens[k].clone()) }
+                end = next
+                break
+            }
+            width += 1
+        }
+        if end == start + 1 { result.push(tokens[start].clone()) }
+        else {
+            let last = tokens[end - 1].clone()
+            let kept = stem(tokens[start + width - 1])
+            kept.push(last[stem(last).len()..last.len()])
+            result.push(kept)
+        }
+        start = end
+    }
+    result
+}
+
+priv fn processed(original: str, config: str) -> str {
+    if config.is_empty() { return original.clone() }
+    let lines = config.split("\n")
+    let flags = lines[0].clone()
+    let words = if flags.contains("R") { collapse_repeats(original.split(" ")) } else { original.split(" ") }
+    let keys: Vec<str> = []
+    for w in words { keys.push(folded(stem(w))) }
+    let output = ""
+    let i: u64 = 0
+    let sources: Vec<Vec<str>> = []
+    let targets: Vec<str> = []
+    if flags.contains("S") {
+        for row in lines {
+            let pair = row.split("=")
+            if pair.len() != 2 { continue }
+            sources.push(folded(pair[0].trim()).split(" "))
+            targets.push(pair[1].trim())
+        }
+    }
+    while i < words.len() {
+        let key = keys[i].clone()
+        let token = words[i].clone()
+        i += 1
+        if token.is_empty() { continue }
+        if flags.contains("F") && (key == "э" || key == "ээ" || key == "эээ" || key == "э-э" || key == "э-э-э" || key == "эм" || key == "эмм" || key == "ммм") { continue }
+        let part = token.clone()
+        if flags.contains("C") && i < words.len() {
+            let cmd = command_token("$key ${keys[i]}")
+            if !cmd.is_empty() {
+                part = cmd.clone()
+                if cmd == ")" {
+                    let tail = words[i].clone()
+                    part.push(tail[stem(tail).len()..tail.len()])
+                }
+                i += 1
+            }
+        }
+        if part == token && flags.contains("S") {
+            let r: u64 = 0
+            while r < sources.len() {
+                let index = r
+                r += 1
+                let source = sources[index]
+                if source.len() == 0 || source[0] != key || key.is_empty() || i - 1 + source.len() > words.len() { continue }
+                let j: u64 = 1
+                while j < source.len() && keys[i - 1 + j] == source[j] { j += 1 }
+                if j != source.len() { continue }
+                i += j - 1
+                let tail = words[i - 1].clone()
+                part = targets[index].clone()
+                part.push(tail[stem(tail).len()..tail.len()])
+                break
+            }
+        }
+        if !output.is_empty() && !output.ends_with("\n") && !output.ends_with("(") && !part.starts_with(")") && !part.starts_with("\n") { output.push(" ") }
+        output.push(part)
+    }
+    if output.trim().is_empty() { original.clone() } else { output }
+}
+
+test "verbatim and conservative cleanup" {
+    let raw = "Эм, это это тип данных. Что значит ошибка?"
+    assert processed("это это тест тест.", "R") == "это тест."
+    assert processed("", "FR") == ""
+    assert processed(raw, "") == raw
+    assert processed(raw, "FR") == "это тип данных. Что значит ошибка?"
+    assert processed("Типа и значит. Да. Да.", "FR") == "Типа и значит. Да. Да."
+}
+
+test "formatting and whole phrase substitutions" {
+    assert processed("Привет. Новая строка. Кодекс новый абзац тест", "CS\nкодекс=Codex") == "Привет.\nCodex\n\nтест"
+    assert processed("Проект открыть скобку тест закрыть скобку.", "C") == "Проект (тест)."
+    assert processed("Опэн спек, кодексы.", "S\nопэн спек=OpenSpec\nкодекс=Codex") == "OpenSpec, кодексы."
+}
+
+test "repeat punctuation and casing" {
+    assert processed("Проверка, проверка, ПРОВЕРКА!", "R") == "Проверка!"
+    assert processed("Слов-слов, слов, тест-тест-тест.", "R") == "Слов, тест."
+    assert processed("Очень-очень еле-еле чуть-чуть почему-то, почему-то.", "R") == "Очень-очень еле-еле чуть-чуть почему-то."
+    assert processed("Проверка, проверка.", "FC") == "Проверка, проверка."
+}
+test "repeat phrases" {
+    assert processed("Не понимаю, не понимаю, не понимаю почему.", "R") == "Не понимаю почему."
+    assert processed("Я проверяю ввод в окне, я проверяю ввод в окне?", "R") == "Я проверяю ввод в окне?"
+    assert processed("Это тест. Это тест.", "R") == "Это тест. Это тест."
+    assert processed("Кодекс, кодекс новая строка тест, тест.", "FRCS\nкодекс=Codex") == "Codex\nтест."
+}
+
+test "lexical exceptions and numeric sequences" {
+    let raw = "Фифти-фифти, fifty-fifty, 50-50, 50 на 50, 10-10, 10 10."
+    assert processed(raw, "FRCS") == raw
+    assert processed("Фифти, фифти. Fifty fifty.", "R") == "Фифти, фифти. Fifty fifty."
+    assert processed("Еле еле. Чуть-чуть. Вот-вот. Только-только. Тук-тук.", "R") == "Еле еле. Чуть-чуть. Вот-вот. Только-только. Тук-тук."
+    assert processed("Вот пример, вот пример.", "R") == "Вот пример."
+    assert processed("Проверка проверка проверка проверка!", "R") == "Проверка!"
+}

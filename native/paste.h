@@ -22,29 +22,64 @@ class PasteBuffer {
         return b;
     }
 
+    bool saveFormat(UINT format,SIZE_T& budget) {
+        HANDLE original=GetClipboardData(format);
+        SIZE_T bytes=original ? GlobalSize(original) : 0;
+        if (!bytes || bytes>budget || saved.size()>=128) return false;
+        auto data=GlobalLock(original);
+        if (!data) return false;
+        auto block=copy(data,bytes);
+        GlobalUnlock(original);
+        if (!block) return false;
+        saved.push_back({format,std::move(block)});
+        budget-=bytes;
+        return true;
+    }
+
     bool capture() {
         SIZE_T budget=64*1024*1024;
+        // File paths and the copy/move flag are independent of OLE's live streams.
+        // Snapshot them first so a failed auxiliary restore cannot lose the list.
+        bool files=IsClipboardFormatAvailable(CF_HDROP)!=FALSE;
+        UINT effect=0;
+        if (files) {
+            if (!saveFormat(CF_HDROP,budget)) return false;
+            effect=RegisterClipboardFormatW(L"Preferred DropEffect");
+            if (!effect || (IsClipboardFormatAvailable(effect) && !saveFormat(effect,budget))) return false;
+        }
         UINT format=0;
         for (;;) {
             SetLastError(ERROR_SUCCESS);
             format=EnumClipboardFormats(format);
             if (!format) return GetLastError()==ERROR_SUCCESS;
+            if (format==CF_HDROP || format==effect) continue;
+            if (format>=0xc000) {
+                wchar_t name[256];
+                if (!GetClipboardFormatNameW(format,name,256)) return false;
+                // Never dereference delayed file streams or restore stale COM references.
+                if (!_wcsicmp(name,L"FileContents") || !_wcsicmp(name,L"FileGroupDescriptorW") ||
+                    !_wcsicmp(name,L"FileGroupDescriptor")) {
+                    if (!files) return false;
+                    continue;
+                }
+                if (files && (!_wcsicmp(name,L"DataObject") || !_wcsicmp(name,L"Ole Private Data"))) continue;
+            }
             // Windows synthesizes these from the saved, portable formats.
             if ((format==CF_TEXT || format==CF_OEMTEXT) && IsClipboardFormatAvailable(CF_UNICODETEXT)) continue;
             if (format==CF_BITMAP && IsClipboardFormatAvailable(CF_DIB)) continue;
             if (format<0xc000 && format!=CF_UNICODETEXT && format!=CF_LOCALE &&
-                format!=CF_DIB && format!=CF_DIBV5 && format!=CF_HDROP) return false;
-            HANDLE original=GetClipboardData(format);
-            SIZE_T bytes=original ? GlobalSize(original) : 0;
-            if (!bytes || bytes>budget || saved.size()>=128) return false;
-            auto data=GlobalLock(original);
-            if (!data) return false;
-            auto block=copy(data,bytes);
-            GlobalUnlock(original);
-            if (!block) return false;
-            saved.push_back({format,std::move(block)});
-            budget-=bytes;
+                format!=CF_DIB && format!=CF_DIBV5) return false;
+            if (!saveFormat(format,budget)) return false;
         }
+    }
+
+    static bool openForPaste(HWND window) {
+        // Retry only before we change anything. Never send a second Ctrl+V.
+        for (int attempt=0;attempt<4;attempt++) {
+            if (OpenClipboard(window)) return true;
+            if (attempt<3) Sleep(5);
+        }
+        return false;
     }
 
     bool putBack() {
@@ -66,7 +101,7 @@ public:
         DWORD flag=1;
         UINT exclude=RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
         auto marker=copy(&flag,sizeof(flag));
-        if (!block || (!keep && (!exclude || !marker)) || !OpenClipboard(window)) return false;
+        if (!block || (!keep && (!exclude || !marker)) || !openForPaste(window)) return false;
         bool captured=capture();
         bool ok=false;
         if ((captured || keep) && EmptyClipboard()) {
