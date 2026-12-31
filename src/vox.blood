@@ -93,7 +93,8 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         if args[0] == "--meter" { return Native.meter() }
         if args[0] == "--devices" { return Native.inputs() }
         let hold = args[0] == "--host-hold"
-        let hosted = args[0] == "--host" || hold
+        let notice_only = args[0] == "--host-empty"
+        let hosted = args[0] == "--host" || hold || notice_only
         let probe = args[0] == "--probe"
         if hosted || probe {
             if args.len() != 6 || !supports(args[1], args[2]) { return 1 }
@@ -101,6 +102,13 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             let parent = std.num.parse_u64(args[5]) ?? 0
             if device > 65535 || parent > 4294967295 || (hosted && parent == 0) { return 1 }
             if Native.configure(args[1], args[2], device.to_u32(), parent.to_u32(), if hold { 1 } else { 0 }) == 0 { return 1 }
+            if notice_only {
+                let key = hotkey(args[4])
+                if key == 0 || Desktop.start(key, 0, 1) <= 0 { return 4 }
+                // Join the hotkey/overlay thread. No model or audio buffers.
+                Desktop.shutdown()
+                return 0
+            }
         }
         let start = Native.now()
         let model = Native.load()

@@ -212,6 +212,21 @@ int main(){
     app.receive({"",0,0});
     assert(!rawBound);
     puts("OK: missed release, repeat, cancellation, duplicate key-up, polling fallback");
+    app.noticeOnly=true;
+    for(unsigned mode:{0u,1u}){
+        vox_hold=mode;
+        english=mode==1;
+        auto focus=GetForegroundWindow();
+        proc(app.panel.hwnd,WM_HOTKEY,Toggle,0);
+        assert(app.phase==Phase::idle && !app.active && !rawBound);
+        assert(app.notice.find(english?L"Install a language pack":L"Установите языковой пакет")!=std::wstring::npos);
+        assert(WaitForSingleObject(app.audio,0)==WAIT_TIMEOUT);
+        assert(IsWindowVisible(app.panel.hwnd) && GetForegroundWindow()==focus);
+        app.until=1;
+        app.tick();
+        assert(!IsWindowVisible(app.panel.hwnd));
+    }
+    puts("OK: missing pack notice, both languages, no recording or focus change");
     CloseHandle(app.audio);
     DestroyWindow(app.panel.hwnd);
     puts("OK: hold, first key release, single completion, escape, test and toggle");

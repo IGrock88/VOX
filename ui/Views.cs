@@ -185,7 +185,7 @@ partial class Vox {
         if(p==Active){
             var other=Pack.All.FirstOrDefault(x=>x.Installed);
             if(other!=null) Select(other);
-            else {problemText=null;feedback="";File.Delete(".local/"+Pack.Vad);}
+            else {File.Delete(".local/"+Pack.Vad);Apply(prefs);}
         }
         Render();
     }

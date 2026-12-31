@@ -149,7 +149,7 @@ partial class Vox {
         expiry.Start();
         page=Active.Installed?0:2;
         if(!startup){CreateWindow();Intro();}
-        if(Active.Installed) Apply(prefs);
+        Apply(prefs);
         return true;
     }
     Pack Active {get{return Pack.Find(prefs.Pack);}}
@@ -215,11 +215,9 @@ partial class Vox {
     async void Apply(Preferences next,bool monitor=false){
         if(switching || engine.Busy){Say(Ui.T("Wait for dictation to finish","Дождитесь завершения диктовки"));return;}
         switching=true;feedback="";problemText=null;Footer();
-        bool restore=engine.Ready;
+        bool restore=engine.Connected;
         try {
-            int code=0;
-            if(Pack.Find(next.Pack).Installed) code=await engine.Start(next);
-            else engine.Dispose();
+            int code=await engine.Start(next);
             if(quitting) return;
             if(code==0){
                 prefs=next;

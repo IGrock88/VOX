@@ -95,7 +95,7 @@ struct Session {
     int decodeError{};
     unsigned requested{}, fallback{};
     int registration{};
-    bool quit{}, testing{}, learning{};
+    bool quit{}, testing{}, learning{}, noticeOnly{};
 
     bool watchingRelease=false;
 
@@ -158,15 +158,19 @@ struct Session {
             || ((mods & MOD_WIN) && !down(VK_LWIN) && !down(VK_RWIN));
     }
 
+    void showNotice(unsigned duration){
+        panel.position(notice.c_str());
+        until=GetTickCount64()+duration;
+        InvalidateRect(panel.hwnd,nullptr,FALSE);
+    }
+
     void resultNotice(char code) {
         if (phase!=Phase::idle || last.empty()) return;
         if (code=='H') notice=localized(L"✓ Text available in the tray and history",L"✓ Распознано · Текст доступен в трее и истории");
         else if (code=='N') notice=localized(L"✓ Text available in the tray",L"✓ Распознано · Текст доступен в трее");
         else if (code=='F') notice=localized(L"Paste failed · Copy from tray",L"Вставка не удалась · Скопируйте из трея");
         else return;
-        panel.position(notice.c_str());
-        until=GetTickCount64()+(code=='F'?3300:2000);
-        InvalidateRect(panel.hwnd,nullptr,FALSE);
+        showNotice(code=='F'?3300:2000);
     }
 
     void idle(const wchar_t *message = L"") {
@@ -199,6 +203,13 @@ struct Session {
 
     void toggle(bool test=false) {
         if (learning || (phase!=Phase::idle && test!=testing)) return;
+        if(noticeOnly){
+            notice=localized(L"Install a language pack in Vox → Languages",
+                             L"Установите языковой пакет в Vox → Яз. пакеты");
+            showNotice(3300);
+            traceEvent(0,"missing_pack");
+            return;
+        }
         if (phase == Phase::recording) {
             stopWatching();
             if (!mic.stop(true)) {
@@ -513,9 +524,10 @@ extern "C" void vox_shutdown() {
     if (app.decoded) CloseHandle(app.decoded);
 }
 
-extern "C" int vox_start(unsigned requested,unsigned fallback) {
+extern "C" int vox_start(unsigned requested,unsigned fallback,unsigned noticeOnly) {
     if (vox_parent && !(owner=OpenProcess(SYNCHRONIZE,FALSE,vox_parent))) return 0;
     app.requested=requested;
+    app.noticeOnly=noticeOnly!=0;
     app.fallback=fallback;
     app.ready=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     app.audio=CreateEventW(nullptr,FALSE,FALSE,nullptr);

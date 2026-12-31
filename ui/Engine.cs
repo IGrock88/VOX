@@ -58,11 +58,15 @@ sealed class Engine : IDisposable {
         logEnabled=enabled;
         Command(enabled?"L":"D");
     }
-    public bool Ready {get{return window!=IntPtr.Zero;}}
+    public bool Connected {get{return window!=IntPtr.Zero;}}
+    bool noticeOnly;
+    public bool Ready {get{return Connected && !noticeOnly;}}
     public Engine(Dispatcher d,Action<string> handler){dispatcher=d;message=handler;}
     public async Task<int> Start(Preferences p){
         Dispose();
-        var info=Pack.ProcessInfo((p.Hold?"--host-hold ":"--host ")+p.Pack+" "+p.Language+" 0 "+p.Key+" "+Process.GetCurrentProcess().Id,".");
+        noticeOnly=!Pack.Find(p.Pack).Installed;
+        string mode=noticeOnly?"--host-empty":p.Hold?"--host-hold":"--host";
+        var info=Pack.ProcessInfo(mode+" "+p.Pack+" "+p.Language+" 0 "+p.Key+" "+Process.GetCurrentProcess().Id,".");
         info.RedirectStandardInput=true;
         logEnabled=p.Diagnostics;
         info.EnvironmentVariables["VOX_UI_LANGUAGE"]=Ui.Language;
@@ -113,7 +117,7 @@ sealed class Engine : IDisposable {
         }));
     }
     public void Command(string key){
-        if(Ready && !process.HasExited){process.StandardInput.Write(key);process.StandardInput.Flush();}
+        if(Connected && !process.HasExited){process.StandardInput.Write(key);process.StandardInput.Flush();}
     }
     public void Dispose(){
         var child=process;

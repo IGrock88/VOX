@@ -1,7 +1,7 @@
 namespace vox
 
 priv extern service Desktop {
-    fn start(requested: u32, fallback: u32) -> i32 = "vox_start"
+    fn start(requested: u32, fallback: u32, notice_only: u32) -> i32 = "vox_start"
     fn wait(timeout: u32) -> i32 = "vox_wait"
     fn active() -> u64 = "vox_active"
     fn minutes() -> u32 = "vox_minutes"
@@ -101,7 +101,7 @@ priv fn desktop(initial: u64, configured: str) -> u8 needs { Desktop, Native, st
     let hosted = !configured.is_empty()
     let requested = if hosted { configured.clone() } else { (std.sys.Fs.read_text("vox.hotkey") ?? "").trim() }
     let previous = (std.sys.Fs.read_text(".local/last.hotkey") ?? "Ctrl+Alt+Space").trim()
-    let registered = Desktop.start(hotkey(requested), if hosted { 0 } else { hotkey(previous) })
+    let registered = Desktop.start(hotkey(requested), if hosted { 0 } else { hotkey(previous) }, 0)
     if registered <= 0 {
         Native.release(initial)
         std.sys.Stdio.eprintln("Не удалось запустить Vox. Проверьте сочетание в vox.hotkey и другие экземпляры.")
