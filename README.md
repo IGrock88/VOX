@@ -6,7 +6,7 @@
 
 Put the cursor in a browser, editor or chat, press **Ctrl + Alt + Space**, speak, then press the shortcut again. Vox transcribes the recording on your PC and inserts the complete text into the focused field. You can also hold a shortcut to talk and release it to finish.
 
-**Vox’s dictation core is written in [Blood](https://github.com/anomalyco/blood).** We built it with help from the Codex AI coding agent. Explore how Vox [handles a dictation session](https://github.com/IGrock88/VOX/blob/master/src/desktop.blood) and [cleans up the transcript](https://github.com/IGrock88/VOX/blob/master/src/rules.blood).
+**Vox’s dictation core is written in [Blood](https://github.com/anomalyco/blood).** Explore how Vox [handles a dictation session](https://github.com/IGrock88/VOX/blob/master/src/desktop.blood) and [cleans up the transcript](https://github.com/IGrock88/VOX/blob/master/src/rules.blood).
 
 ## Download
 
