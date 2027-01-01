@@ -3,7 +3,7 @@
 ## Перед началом
 
 1. Прочитай [PRD.md](PRD.md) и [roudemap.md](roudemap.md). Найди текущий этап и его критерии готовности.
-2. Выполни `openspec list`. Для активного изменения прочитай proposal.md, design.md, specs/ и tasks.md. Первое изменение `prototype-local-asr` архивировано. См. [спецификацию](openspec/specs/local-asr/spec.md) и [отчёт](stage1.md).
+2. Выполни `openspec list`. Для активного изменения прочитай proposal.md, design.md, specs/ и tasks.md. Первое изменение `prototype-local-asr` архивировано. См. [спецификацию](openspec/specs/local-asr/spec.md).
 3. Проверь фактические версии инструментов и состояние файлов. Наличие плана или успешный вызов Win32 не доказывают работоспособность распознавания.
 
 ## Как вести изменения

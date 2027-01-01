@@ -6,7 +6,7 @@
 
 **TL;DR — Выяснить, насколько быстро и точно TinyASR понимает мою речь на этом ПК, прежде чем делать интерфейс.**
 
-[Результаты и замеры](stage1.md) · [Первое изменение OpenSpec](openspec/changes/archive/2026-12-30-prototype-local-asr/proposal.md) · [Задачи](openspec/changes/archive/2026-12-30-prototype-local-asr/tasks.md)
+[Первое изменение OpenSpec](openspec/changes/archive/2026-12-30-prototype-local-asr/proposal.md) · [Задачи](openspec/changes/archive/2026-12-30-prototype-local-asr/tasks.md)
 
 - [x] Собрать TinyASR с C API для Windows x64, связать с Blood, зафиксировать версии и команды сборки.
 - [x] Подключить пакет en-ru-uk, выбрать ru. Проверить распознавание контрольного файла и явную запись микрофона в консольном прототипе.
@@ -17,7 +17,7 @@
 
 ## 2. Диктовать в активное поле · завершено
 
-[Проверки и ограничения](stage2.md)
+[Проверки этапа 2](openspec/changes/archive/2026-12-30-system-dictation/tasks.md)
 
 **TL;DR — Нажать клавишу, сказать фразу и получить текст там, где стоял курсор.**
 
@@ -30,7 +30,7 @@
 
 ## 3. Выпустить приложение для ежедневной работы · завершено
 
-[Результаты и ручная приёмка](stage3.md) · [Архив](openspec/changes/archive/2026-12-30-daily-desktop/tasks.md) · [Запуск](START.md)
+[Архив](openspec/changes/archive/2026-12-30-daily-desktop/tasks.md) · [Запуск](START.md)
 
 **TL;DR — Настроить всё из окна приложения и иметь возможность вернуть любую недавнюю диктовку.**
 
@@ -63,7 +63,7 @@
 - [x] Разделить дословный режим и очистку по правилам. Добавить пользовательские замены и голосовые команды для оформления текста.
 - [x] Показывать оригинал и результат в одной записи истории.
 
-- [x] Проверить автоостановку и правила на живой речи по [сценарию этапа 4](stage4.md). См. [OpenSpec](openspec/changes/archive/2026-12-31-improve-dictation/tasks.md).
+- [x] Проверить автоостановку и правила на живой речи. См. [OpenSpec](openspec/changes/archive/2026-12-31-improve-dictation/tasks.md).
 
 **Готово, когда** сравнение проведено на одинаковых записях, правила можно отключить, а выражения «тип данных» и «что значит ошибка» сохраняют смысл. Дословный режим возвращает исходную расшифровку.
 
@@ -71,7 +71,7 @@
 
 **TL;DR — Освободить память на компьютерах с небольшим объёмом ОЗУ и сохранить быстрый старт диктовки из трея.**
 
-[Требования](openspec/specs/idle-resources/spec.md) · [Задачи OpenSpec](openspec/changes/archive/2026-12-31-optimize-idle-resources/tasks.md) · [Замеры и ручная проверка](stage4.1.md)
+[Требования](openspec/specs/idle-resources/spec.md) · [Задачи OpenSpec](openspec/changes/archive/2026-12-31-optimize-idle-resources/tasks.md)
 
 - [x] Измерить память и CPU процессов Vox и VoxCore с открытым окном и в трее, а также задержку первой и повторной диктовки.
 - [x] Добавить в «Настройки → Производительность» выгрузку TinyASR после 1, 2, 5, 15 или 30 минут простоя. По умолчанию — «Никогда».
@@ -89,7 +89,7 @@
 
 **TL;DR — При первом открытии выбрать English или Русский и в любой момент переключить интерфейс без изменения языка диктовки.**
 
-[Требования](openspec/specs/interface-language/spec.md) · [Задачи OpenSpec](openspec/changes/archive/2026-12-31-add-interface-language/tasks.md) · [Отчёт](stage4.2.md)
+[Требования](openspec/specs/interface-language/spec.md) · [Задачи OpenSpec](openspec/changes/archive/2026-12-31-add-interface-language/tasks.md)
 
 - [x] Показать выбор на обоих языках. По умолчанию выделить English.
 - [x] Добавить настройку языка интерфейса, перевести страницы, меню трея и индикатор.

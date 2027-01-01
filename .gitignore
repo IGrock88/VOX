@@ -7,3 +7,8 @@
 /*.wav
 *.sqlite*
 /dist/
+
+# Локальные отчёты и сгенерированные инструкции OpenSpec
+/stage*.md
+/.agents/skills/.openspec-target
+/.agents/skills/openspec-*/SKILL.md
